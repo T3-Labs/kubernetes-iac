@@ -1,0 +1,7 @@
+name: k8s-onprem
+runtime:
+  name: python
+  options:
+    virtualenv: .venv
+description: On-premise Kubernetes Infrastructure using RKE2
+
