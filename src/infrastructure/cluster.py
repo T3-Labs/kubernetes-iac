@@ -37,7 +37,7 @@ class Rke2Cluster(pulumi.ComponentResource):
             private_key=ssh_private_key,
         )
 
-        self._create_rke2_config(resource_name, connection_args, server_ip)
+        self._create_rke2_config(resource_name, connection_args, server_ip, ssh_user)
         self._install_rke2(resource_name, connection_args)
         self._start_rke2_service(resource_name, connection_args)
         self._wait_for_kubeconfig(resource_name, connection_args)
@@ -49,17 +49,19 @@ class Rke2Cluster(pulumi.ComponentResource):
         self, 
         resource_name: str, 
         connection_args: remote.ConnectionArgs, 
-        server_ip: str
+        server_ip: str,
+        ssh_user: str
     ) -> None:
         """
         Creates the RKE2 configuration file with TLS SAN for remote access.
         """
         config_yaml_content = f"tls-san:\\n  - \\\"{server_ip}\\\""
+        sudo_prefix = "sudo " if ssh_user != "root" else ""
         
         self.config_command = remote.Command(
             f"{resource_name}-config",
             connection=connection_args,
-            create=f"mkdir -p /etc/rancher/rke2/ && echo '{config_yaml_content}' > /etc/rancher/rke2/config.yaml",
+            create=f"{sudo_prefix}mkdir -p /etc/rancher/rke2/ && {sudo_prefix}bash -c 'echo \"{config_yaml_content}\" > /etc/rancher/rke2/config.yaml'",
             opts=pulumi.ResourceOptions(parent=self)
         )
 
@@ -74,7 +76,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         self.install_command = remote.Command(
             f"{resource_name}-install",
             connection=connection_args,
-            create="curl -sfL https://get.rke2.io | sh -",
+            create="curl -sfL https://get.rke2.io | sudo sh -",
             opts=pulumi.ResourceOptions(parent=self, depends_on=[self.config_command])
         )
 
@@ -89,7 +91,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         self.start_command = remote.Command(
             f"{resource_name}-start",
             connection=connection_args,
-            create="systemctl enable --now rke2-server.service",
+            create="sudo systemctl enable --now rke2-server.service",
             opts=pulumi.ResourceOptions(parent=self, depends_on=[self.install_command])
         )
 
@@ -104,7 +106,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         self.wait_command = remote.Command(
             f"{resource_name}-wait-kubeconfig",
             connection=connection_args,
-            create="timeout 180s bash -c 'until [ -f /etc/rancher/rke2/rke2.yaml ]; do sleep 5; done'",
+            create="timeout 180s bash -c 'until sudo test -f /etc/rancher/rke2/rke2.yaml; do sleep 5; done'",
             opts=pulumi.ResourceOptions(parent=self, depends_on=[self.start_command])
         )
 
@@ -118,12 +120,10 @@ class Rke2Cluster(pulumi.ComponentResource):
         """
         Retrieves the kubeconfig file and replaces localhost with the server IP.
         """
-        cat_command = "sudo cat /etc/rancher/rke2/rke2.yaml" if ssh_user != "root" else "cat /etc/rancher/rke2/rke2.yaml"
-        
         kubeconfig_raw = remote.Command(
             f"{resource_name}-kubeconfig-read",
             connection=connection_args,
-            create=cat_command,
+            create="sudo cat /etc/rancher/rke2/rke2.yaml",
             opts=pulumi.ResourceOptions(parent=self, depends_on=[self.wait_command])
         ).stdout
 
