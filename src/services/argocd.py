@@ -94,6 +94,7 @@ class ArgoCDService(pulumi.ComponentResource):
             namespace=namespace,
             create_namespace=True,
             values=default_values,
+            timeout=1800,
         )
 
         if chart_version:

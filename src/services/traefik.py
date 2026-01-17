@@ -124,7 +124,7 @@ class TraefikIngress(pulumi.ComponentResource):
             namespace=namespace,
             create_namespace=True,
             values=default_values,
-            timeout=900,  # Increased timeout to 15m to handle slow startups or image pulls
+            timeout=1800,  # Increased timeout to 30m to handle slow startups or image pulls
         )
 
         if chart_version:
