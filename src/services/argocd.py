@@ -42,7 +42,7 @@ class ArgoCDService(pulumi.ComponentResource):
 
         default_values = {
             "global": {
-                "image": {
+                "image": {"tag": "v2.11.3"
                 },
                 "domain": domain
             },

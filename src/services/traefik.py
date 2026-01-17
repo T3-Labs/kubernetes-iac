@@ -47,7 +47,7 @@ class TraefikIngress(pulumi.ComponentResource):
             "ingressRoute": {
                 "dashboard": {
                     "enabled": enable_dashboard,
-                    "matchRule": "Host(`traefik.localhost`) || PathPrefix(`/dashboard`) || PathPrefix(`/api`)",
+                    "matchRule": "Host(`traefik.localhost`) || HostRegexp(`traefik.*`)",
                     "entryPoints": ["web", "websecure"]
                 }
             },
