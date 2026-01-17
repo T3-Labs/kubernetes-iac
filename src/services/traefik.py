@@ -7,16 +7,6 @@ from typing import Optional, Dict, Any
 class TraefikIngress(pulumi.ComponentResource):
     """
     Deploys Traefik Ingress Controller using Helm Chart with production-ready configuration.
-    
-    Traefik is a modern HTTP reverse proxy and load balancer that makes 
-    deploying microservices easy with automatic service discovery.
-    
-    Features enabled:
-    - HTTP/HTTPS endpoints with automatic redirect
-    - Dashboard with access logging
-    - Prometheus metrics
-    - Access logs
-    - High availability ready
     """
 
     def __init__(
@@ -27,28 +17,20 @@ class TraefikIngress(pulumi.ComponentResource):
         chart_version: Optional[str] = None,
         enable_dashboard: bool = True,
         enable_metrics: bool = True,
+        network_mode: str = "hostnetwork",
         custom_values: Optional[Dict[str, Any]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
-        """
-        Initializes Traefik Ingress Controller deployment.
-
-        Args:
-            resource_name: The unique name for this resource.
-            kubernetes_provider: The Pulumi Kubernetes provider instance.
-            namespace: Kubernetes namespace for Traefik deployment.
-            chart_version: Specific Helm chart version to install.
-            enable_dashboard: Enable Traefik dashboard (default: True).
-            enable_metrics: Enable Prometheus metrics (default: True).
-            custom_values: Custom Helm values to override defaults.
-            opts: Additional Pulumi resource options.
-        """
         super().__init__('custom:services:TraefikIngress', resource_name, None, opts)
+
+        use_host_network = (network_mode == "hostnetwork")
+        service_type = "ClusterIP" if use_host_network else "LoadBalancer"
 
         default_values = {
             "deployment": {
                 "enabled": True,
                 "replicas": 1,
+                "hostNetwork": use_host_network,
                 "podAnnotations": {
                     "prometheus.io/scrape": "true",
                     "prometheus.io/port": "9100"
@@ -64,57 +46,36 @@ class TraefikIngress(pulumi.ComponentResource):
             "ports": {
                 "web": {
                     "port": 80,
-                    "expose": True,
+                    "expose": {"default": True},
                     "exposedPort": 80,
                     "protocol": "TCP",
-                    "redirectTo": {
-                        "port": "websecure",
-                        "priority": 10
-                    }
                 },
                 "websecure": {
                     "port": 443,
-                    "expose": True,
+                    "expose": {"default": True},
                     "exposedPort": 443,
                     "protocol": "TCP",
-                    "http3": {
-                        "enabled": False
-                    },
-                    "tls": {
-                        "enabled": True
-                    }
+                    "http3": {"enabled": False},
+                    "tls": {"enabled": True}
                 },
                 "metrics": {
                     "port": 9100,
-                    "expose": False,
+                    "expose": {"default": False},
                     "exposedPort": 9100,
                     "protocol": "TCP"
                 }
             },
             "service": {
                 "enabled": True,
-                "type": "LoadBalancer",
+                "type": service_type,
                 "annotations": {},
                 "spec": {
                     "externalTrafficPolicy": "Local"
                 }
             },
             "logs": {
-                "general": {
-                    "level": "INFO"
-                },
-                "access": {
-                    "enabled": True,
-                    "format": "json",
-                    "fields": {
-                        "general": {
-                            "defaultmode": "keep",
-                            "names": {
-                                "StartUTC": "drop"
-                            }
-                        }
-                    }
-                }
+                "general": {"level": "INFO"},
+                "access": {"enabled": True, "format": "json"}
             },
             "metrics": {
                 "prometheus": {
@@ -144,34 +105,21 @@ class TraefikIngress(pulumi.ComponentResource):
                 "kubernetesIngress": {
                     "enabled": True,
                     "allowExternalNameServices": True,
-                    "publishedService": {
-                        "enabled": True
-                    }
+                    "publishedService": {"enabled": True}
                 }
             },
-            "rbac": {
-                "enabled": True
-            },
-            "resources": {
-                "requests": {
-                    "cpu": "100m",
-                    "memory": "128Mi"
-                },
-                "limits": {
-                    "cpu": "500m",
-                    "memory": "512Mi"
-                }
-            }
         }
+
+        if use_host_network:
+            default_values["ports"]["web"]["hostPort"] = 80
+            default_values["ports"]["websecure"]["hostPort"] = 443
 
         if custom_values:
             self._deep_update(default_values, custom_values)
 
         release_args = ReleaseArgs(
             chart="traefik",
-            repository_opts=RepositoryOptsArgs(
-                repo="https://traefik.github.io/charts"
-            ),
+            repository_opts=RepositoryOptsArgs(repo="https://traefik.github.io/charts"),
             namespace=namespace,
             create_namespace=True,
             values=default_values,
@@ -190,16 +138,15 @@ class TraefikIngress(pulumi.ComponentResource):
             'release_name': self.release.name,
             'namespace': namespace,
             'dashboard_enabled': enable_dashboard,
-            'metrics_enabled': enable_metrics
+            'metrics_enabled': enable_metrics,
+            'network_mode': network_mode
         })
 
     def _deep_update(self, base_dict: Dict, update_dict: Dict) -> Dict:
-        """
-        Recursively updates nested dictionaries.
-        """
         for key, value in update_dict.items():
             if isinstance(value, dict) and key in base_dict and isinstance(base_dict[key], dict):
                 self._deep_update(base_dict[key], value)
             else:
                 base_dict[key] = value
         return base_dict
+
