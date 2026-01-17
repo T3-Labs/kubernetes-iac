@@ -4,6 +4,7 @@ from pulumi_kubernetes import Provider
 from src.infrastructure.cluster import Rke2Cluster
 from src.services.traefik import TraefikIngress
 from src.services.metallb import MetalLBService
+from src.services.argocd import ArgoCDService
 
 
 config = pulumi.Config()
@@ -74,3 +75,23 @@ pulumi.export("kubeconfig", cluster.kubeconfig)
 pulumi.export("server_ip", server_ip)
 pulumi.export("network_mode", network_mode)
 pulumi.export("traefik_dashboard_url", f"http://traefik.{server_ip}.nip.io/dashboard/")
+
+argocd_domain = f"argocd.{server_ip}.nip.io"
+
+argocd = ArgoCDService(
+    resource_name="argocd-gitops",
+    kubernetes_provider=kubernetes_provider,
+    network_mode=network_mode,
+    domain=argocd_domain,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+)
+
+pulumi.export("argocd_url", f"https://{argocd_domain}")
+pulumi.export(
+    "argocd_admin_password_command",
+    pulumi.Output.concat(
+        "kubectl -n ",
+        argocd.release.namespace,
+        " get secret argocd-initial-admin-secret -o jsonpath={.data.password} | base64 -d",
+    ),
+)
