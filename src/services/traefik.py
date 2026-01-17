@@ -26,6 +26,14 @@ class TraefikIngress(pulumi.ComponentResource):
         use_host_network = (network_mode == "hostnetwork")
         service_type = "ClusterIP" if use_host_network else "LoadBalancer"
 
+        service_block: Dict[str, Any] = {
+            "enabled": True,
+            "type": service_type,
+            "annotations": {},
+        }
+        if service_type != "ClusterIP":
+            service_block["spec"] = {"externalTrafficPolicy": "Local"}
+
         default_values = {
             "deployment": {
                 "enabled": True,
@@ -65,14 +73,7 @@ class TraefikIngress(pulumi.ComponentResource):
                     "protocol": "TCP"
                 }
             },
-            "service": {
-                "enabled": True,
-                "type": service_type,
-                "annotations": {},
-                "spec": {
-                    "externalTrafficPolicy": "Local"
-                }
-            },
+            "service": service_block,
             "logs": {
                 "general": {"level": "INFO"},
                 "access": {"enabled": True, "format": "json"}
@@ -123,6 +124,7 @@ class TraefikIngress(pulumi.ComponentResource):
             namespace=namespace,
             create_namespace=True,
             values=default_values,
+            timeout=900,  # Increased timeout to 15m to handle slow startups or image pulls
         )
 
         if chart_version:
