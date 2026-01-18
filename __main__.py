@@ -1,5 +1,6 @@
 import pulumi
 from pulumi_kubernetes import Provider
+import os
 
 from src.infrastructure.cluster import Rke2Cluster
 from src.services.traefik import TraefikIngress
@@ -7,6 +8,7 @@ from src.services.metallb import MetalLBService
 from src.services.redis import RedisService
 from src.services.argocd import ArgoCDService
 from src.services.rabbitmq import RabbitMQService
+from src.services.postgres import PostgresService
 
 
 config = pulumi.Config()
@@ -17,24 +19,40 @@ def _validate_private_key(key: str) -> str:
     if not key or "PRIVATE KEY" not in key:
         raise ValueError(
             "ssh_private_key must contain the private key content. "
-            "Use: pulumi config set --secret ssh_private_key \"$(cat ~/.ssh/id_rsa)\""
+            "Use: pulumi config set --secret ssh_private_key \"$(cat ~/.ssh/id_rsa)\" "
+            "OR export SSH_PRIVATE_KEY=\"$(cat ~/.ssh/id_rsa)\""
         )
     return key.strip()
 
 
-install_mode = config.get("install_mode") or "ssh"
+install_mode = config.get("install_mode") or os.getenv("INSTALL_MODE") or "ssh"
 
 if install_mode == "local":
-    server_ip = config.get("server_ip") or "127.0.0.1"
+    server_ip = config.get("server_ip") or os.getenv("SERVER_IP") or "127.0.0.1"
     ssh_user = None
     ssh_private_key = None
 else:
-    server_ip = config.require("server_ip")
-    ssh_user = config.require("ssh_user")
-    ssh_private_key = config.require_secret("ssh_private_key").apply(_validate_private_key)
+    server_ip = config.get("server_ip") or os.getenv("SERVER_IP")
+    if not server_ip:
+        raise ValueError("Missing 'server_ip'. Set it via 'pulumi config set server_ip <ip>' or export SERVER_IP=<ip>")
+        
+    ssh_user = config.get("ssh_user") or os.getenv("SSH_USER")
+    if not ssh_user:
+        raise ValueError("Missing 'ssh_user'. Set it via 'pulumi config set ssh_user <user>' or export SSH_USER=<user>")
+    
+    # Try getting secret from config first, then env var
+    ssh_key_secret = config.get_secret("ssh_private_key")
+    if ssh_key_secret:
+        ssh_private_key = ssh_key_secret.apply(_validate_private_key)
+    else:
+        ssh_key_env = os.getenv("SSH_PRIVATE_KEY")
+        if not ssh_key_env:
+             raise ValueError("Missing 'ssh_private_key'. Set it via 'pulumi config set --secret ssh_private_key ...' or export SSH_PRIVATE_KEY=...")
+        ssh_private_key = pulumi.Output.secret(ssh_key_env).apply(_validate_private_key)
 
-network_mode = config.get("network_mode") or "hostnetwork"
-metallb_ip_range = config.get("metallb_ip_range")
+network_mode = config.get("network_mode") or os.getenv("NETWORK_MODE") or "hostnetwork"
+metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE")
+
 if metallb_ip_range:
     metallb_ip_range_list = [metallb_ip_range]
 else:
@@ -106,7 +124,6 @@ redis = RedisService(
     domain=redis_domain,
     opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
 )
-
 pulumi.export("redis_insight_url", redis.url)
 pulumi.export("redis_password", "redispassword")
 pulumi.export("redis_local_access", f"{server_ip}:30379")
@@ -122,3 +139,12 @@ rabbitmq = RabbitMQService(
 
 pulumi.export("rabbitmq_management_url", rabbitmq.url)
 pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
+
+postgres = PostgresService(
+    resource_name="postgres-service",
+    kubernetes_provider=kubernetes_provider,
+    opts=pulumi.ResourceOptions(depends_on=[cluster])
+)
+
+pulumi.export("postgres_direct_connection", f"postgresql://appuser:apppassword@{server_ip}:30432/appdb")
+pulumi.export("postgres_pgbouncer_connection", f"postgresql://appuser:apppassword@{server_ip}:30433/appdb")
