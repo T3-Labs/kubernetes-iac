@@ -108,3 +108,4 @@ redis = RedisService(
 
 pulumi.export("redis_insight_url", redis.url)
 pulumi.export("redis_password", "redispassword")
+pulumi.export("redis_local_access", f"{server_ip}:30379")

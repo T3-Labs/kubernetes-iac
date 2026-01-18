@@ -14,7 +14,7 @@ class RedisService(pulumi.ComponentResource):
         resource_name: str,
         kubernetes_provider: Provider,
         namespace: str = "redis",
-        domain: str = "redis.192.168.2.3.nip.io",
+        domain: str = "redisinsight.192.168.2.3.nip.io",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -41,6 +41,12 @@ class RedisService(pulumi.ComponentResource):
             "master": {
                 "persistence": {
                     "enabled": False # Ephemeral for local dev to avoid stuck PVs
+                },
+                "service": {
+                    "type": "NodePort",
+                    "nodePorts": {
+                        "redis": "30379"
+                    }
                 }
             }
         }
@@ -48,6 +54,7 @@ class RedisService(pulumi.ComponentResource):
         redis_chart = Release(
             f"{resource_name}-chart",
             args=ReleaseArgs(
+                name="redis",
                 chart="redis",
                 repository_opts=RepositoryOptsArgs(
                     repo="https://charts.bitnami.com/bitnami"
@@ -113,7 +120,8 @@ class RedisService(pulumi.ComponentResource):
                 annotations={
                     "kubernetes.io/ingress.class": "traefik",
                     "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
-                    "traefik.ingress.kubernetes.io/router.tls": "true"
+                    "traefik.ingress.kubernetes.io/router.tls": "true",
+                    "pulumi.com/skipAwait": "true",
                 }
             ),
             spec=k8s.networking.v1.IngressSpecArgs(
