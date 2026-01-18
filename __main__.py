@@ -4,6 +4,7 @@ from pulumi_kubernetes import Provider
 from src.infrastructure.cluster import Rke2Cluster
 from src.services.traefik import TraefikIngress
 from src.services.metallb import MetalLBService
+from src.services.redis import RedisService
 from src.services.argocd import ArgoCDService
 
 
@@ -95,3 +96,15 @@ pulumi.export(
         " get secret argocd-initial-admin-secret -o jsonpath={.data.password} | base64 -d",
     ),
 )
+
+redis_domain = f"redis.{server_ip}.nip.io"
+
+redis = RedisService(
+    resource_name="redis-service",
+    kubernetes_provider=kubernetes_provider,
+    domain=redis_domain,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+)
+
+pulumi.export("redis_insight_url", redis.url)
+pulumi.export("redis_password", "redispassword")
