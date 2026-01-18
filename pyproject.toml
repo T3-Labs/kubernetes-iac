@@ -8,6 +8,7 @@ dependencies = [
     "pulumi>=3.215.0",
     "pulumi-argocd>=1.0.1",
     "pulumi-command>=1.1.3",
+    "pulumi-gitlab>=9.8.0",
     "pulumi-keycloak>=6.9.0",
     "pulumi-kubernetes>=4.24.1",
     "pulumi-rabbitmq>=3.4.1",
