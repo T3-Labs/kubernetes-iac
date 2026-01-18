@@ -6,6 +6,7 @@ from src.services.traefik import TraefikIngress
 from src.services.metallb import MetalLBService
 from src.services.redis import RedisService
 from src.services.argocd import ArgoCDService
+from src.services.rabbitmq import RabbitMQService
 
 
 config = pulumi.Config()
@@ -109,3 +110,15 @@ redis = RedisService(
 pulumi.export("redis_insight_url", redis.url)
 pulumi.export("redis_password", "redispassword")
 pulumi.export("redis_local_access", f"{server_ip}:30379")
+
+rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
+
+rabbitmq = RabbitMQService(
+    resource_name="rabbitmq-service",
+    kubernetes_provider=kubernetes_provider,
+    domain=rabbitmq_domain,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+)
+
+pulumi.export("rabbitmq_management_url", rabbitmq.url)
+pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
