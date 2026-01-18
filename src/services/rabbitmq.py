@@ -30,6 +30,9 @@ class RabbitMQService(pulumi.ComponentResource):
         super().__init__('custom:services:RabbitMQService', resource_name, None, opts)
 
         rabbitmq_values = {
+            "image": {
+                "tag": "3.13-debian-12"
+            },
             "auth": {
                 "username": "user",
                 "password": "password",
