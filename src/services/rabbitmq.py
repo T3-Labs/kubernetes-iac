@@ -31,7 +31,7 @@ class RabbitMQService(pulumi.ComponentResource):
 
         rabbitmq_values = {
             "image": {
-                "tag": "3.13-debian-12"
+                "tag": "3.12-debian-11"
             },
             "auth": {
                 "username": "user",
