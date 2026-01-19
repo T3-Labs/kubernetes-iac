@@ -19,6 +19,7 @@ class ArgoCDService(pulumi.ComponentResource):
         chart_version: Optional[str] = None,
         network_mode: str = "hostnetwork",
         domain: str = "argocd.localhost",
+        issuer_name: str = "letsencrypt-production",
         custom_values: Optional[Dict[str, Any]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
@@ -31,7 +32,8 @@ class ArgoCDService(pulumi.ComponentResource):
             namespace: Kubernetes namespace for ArgoCD deployment.
             chart_version: Specific Helm chart version to install.
             network_mode: Network mode ('hostnetwork' or 'metallb').
-            domain: Domain name for Ingress (e.g., argocd.192.168.2.3.nip.io).
+            domain: Domain name for Ingress.
+            issuer_name: ClusterIssuer name to request TLS certificates.
             custom_values: Custom Helm values to override defaults.
             opts: Additional Pulumi resource options.
         """
@@ -42,8 +44,7 @@ class ArgoCDService(pulumi.ComponentResource):
 
         default_values = {
             "global": {
-                "image": {
-                },
+                "image": {},
                 "domain": domain
             },
             "server": {
@@ -58,7 +59,9 @@ class ArgoCDService(pulumi.ComponentResource):
                 ],
                 "ingress": {
                     "enabled": True,
+                    "ingressClassName": "traefik",
                     "annotations": {
+                        "cert-manager.io/cluster-issuer": issuer_name,
                         "kubernetes.io/ingress.class": "traefik",
                         "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
                         "traefik.ingress.kubernetes.io/router.tls": "true",
@@ -97,7 +100,7 @@ class ArgoCDService(pulumi.ComponentResource):
             namespace=namespace,
             create_namespace=True,
             values=default_values,
-            timeout=1800,  # Increased timeout to 30m
+            timeout=1800,
         )
 
         if chart_version:
@@ -122,3 +125,4 @@ class ArgoCDService(pulumi.ComponentResource):
             else:
                 base_dict[key] = value
         return base_dict
+

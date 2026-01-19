@@ -1,8 +1,8 @@
 import pulumi
 from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
-import pulumi_kubernetes as k8s
 from pulumi_kubernetes import Provider
 from typing import Optional
+
 
 class RabbitMQService(pulumi.ComponentResource):
     """
@@ -15,6 +15,7 @@ class RabbitMQService(pulumi.ComponentResource):
         kubernetes_provider: Provider,
         namespace: str = "rabbitmq",
         domain: str = "rabbitmq.local",
+        issuer_name: str = "letsencrypt-production",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -25,28 +26,26 @@ class RabbitMQService(pulumi.ComponentResource):
             kubernetes_provider: The Pulumi Kubernetes provider instance.
             namespace: Kubernetes namespace.
             domain: Domain name for RabbitMQ Management Ingress.
+            issuer_name: ClusterIssuer name to request TLS certificates.
             opts: Additional Pulumi resource options.
         """
         super().__init__('custom:services:RabbitMQService', resource_name, None, opts)
 
         rabbitmq_values = {
-            "image": {
-                "tag": "3.12"
-            },
             "auth": {
                 "username": "user",
                 "password": "password",
                 "erlangCookie": "secretcookie"
             },
             "persistence": {
-                "enabled": False # Ephemeral for local dev
+                "enabled": False
             },
             "service": {
                 "type": "NodePort",
                 "nodePorts": {
-                    "amqp": "30672", # 5672 -> 30672
-                    "dist": "32525", # Internal node communication
-                    "manager": "31672" # 15672 -> 31672
+                    "amqp": 30672,
+                    "dist": 32525,
+                    "manager": 31672
                 }
             },
             "ingress": {
@@ -54,7 +53,16 @@ class RabbitMQService(pulumi.ComponentResource):
                 "hostname": domain,
                 "path": "/",
                 "pathType": "Prefix",
+                "ingressClassName": "traefik",
+                "servicePort": 15672,
+                "tls": [
+                    {
+                        "hosts": [domain],
+                        "secretName": "rabbitmq-tls"
+                    }
+                ],
                 "annotations": {
+                    "cert-manager.io/cluster-issuer": issuer_name,
                     "kubernetes.io/ingress.class": "traefik",
                     "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
                     "traefik.ingress.kubernetes.io/router.tls": "true",
@@ -81,7 +89,7 @@ class RabbitMQService(pulumi.ComponentResource):
 
         self.url = pulumi.Output.from_input(domain).apply(lambda d: f"https://{d}")
         self.amqp_url = pulumi.Output.from_input("amqp://user:password@<NODE_IP>:30672")
-        
+
         self.register_outputs({
             "management_url": self.url,
             "amqp_url": self.amqp_url

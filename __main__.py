@@ -1,6 +1,6 @@
+import os
 import pulumi
 from pulumi_kubernetes import Provider
-import os
 
 from src.infrastructure.cluster import Rke2Cluster
 from src.services.traefik import TraefikIngress
@@ -9,7 +9,11 @@ from src.services.redis import RedisService
 from src.services.argocd import ArgoCDService
 from src.services.rabbitmq import RabbitMQService
 from src.services.postgres import PostgresService
-
+from src.services.cert_manager import CertManagerService
+from src.services.cnpg_operator import CnpgOperator
+from src.services.postgres_cnpg import CnpgCluster
+from src.services.pgbouncer_cnpg import CnpgPgbouncer
+from src.services.hpa_pgbouncer import CnpgPgbouncerHpa
 
 config = pulumi.Config()
 
@@ -25,6 +29,13 @@ def _validate_private_key(key: str) -> str:
     return key.strip()
 
 
+def _get_int(value: str, default: int) -> int:
+    try:
+        return int(value)
+    except Exception:
+        return default
+
+
 install_mode = config.get("install_mode") or os.getenv("INSTALL_MODE") or "ssh"
 
 if install_mode == "local":
@@ -35,23 +46,39 @@ else:
     server_ip = config.get("server_ip") or os.getenv("SERVER_IP")
     if not server_ip:
         raise ValueError("Missing 'server_ip'. Set it via 'pulumi config set server_ip <ip>' or export SERVER_IP=<ip>")
-        
+
     ssh_user = config.get("ssh_user") or os.getenv("SSH_USER")
     if not ssh_user:
         raise ValueError("Missing 'ssh_user'. Set it via 'pulumi config set ssh_user <user>' or export SSH_USER=<user>")
-    
-    # Try getting secret from config first, then env var
+
     ssh_key_secret = config.get_secret("ssh_private_key")
     if ssh_key_secret:
         ssh_private_key = ssh_key_secret.apply(_validate_private_key)
     else:
         ssh_key_env = os.getenv("SSH_PRIVATE_KEY")
         if not ssh_key_env:
-             raise ValueError("Missing 'ssh_private_key'. Set it via 'pulumi config set --secret ssh_private_key ...' or export SSH_PRIVATE_KEY=...")
+            raise ValueError("Missing 'ssh_private_key'. Set it via 'pulumi config set --secret ssh_private_key ...' or export SSH_PRIVATE_KEY=...")
         ssh_private_key = pulumi.Output.secret(ssh_key_env).apply(_validate_private_key)
 
 network_mode = config.get("network_mode") or os.getenv("NETWORK_MODE") or "hostnetwork"
 metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE")
+letsencrypt_env = (config.get("letsencrypt_env") or os.getenv("LETSENCRYPT_ENV") or "production").lower()
+
+cnpg_namespace = config.get("cnpg_namespace") or os.getenv("CNPG_NAMESPACE") or "cnpg-database"
+cnpg_storage_class = config.get("cnpg_storage_class") or os.getenv("CNPG_STORAGE_CLASS") or "ceph-rbd"
+cnpg_volume_size = config.get("cnpg_volume_size") or os.getenv("CNPG_VOLUME_SIZE") or "20Gi"
+cnpg_instances = _get_int(config.get("cnpg_instances") or os.getenv("CNPG_INSTANCES") or "2", 2)
+cnpg_pg_version = config.get("cnpg_pg_version") or os.getenv("CNPG_PG_VERSION") or "16"
+cnpg_app_user = config.get("cnpg_app_user") or os.getenv("CNPG_APP_USER") or "appuser"
+cnpg_app_password = config.get("cnpg_app_password") or os.getenv("CNPG_APP_PASSWORD") or "apppassword"
+cnpg_db_name = config.get("cnpg_db_name") or os.getenv("CNPG_DB_NAME") or "appdb"
+cnpg_superuser_password = config.get("cnpg_superuser_password") or os.getenv("CNPG_SUPERUSER_PASSWORD") or "postgrespassword"
+cnpg_pooler_replicas = _get_int(config.get("cnpg_pooler_replicas") or os.getenv("CNPG_POOLER_REPLICAS") or "2", 2)
+cnpg_pooler_max_conn = _get_int(config.get("cnpg_pooler_max_client_conn") or os.getenv("CNPG_POOLER_MAX_CLIENT_CONN") or "5000", 5000)
+cnpg_pooler_default_size = _get_int(config.get("cnpg_pooler_default_pool_size") or os.getenv("CNPG_POOLER_DEFAULT_POOL_SIZE") or "30", 30)
+hpa_target_conns = _get_int(config.get("cnpg_hpa_target_connections") or os.getenv("CNPG_HPA_TARGET_CONNECTIONS") or "250", 250)
+hpa_min_replicas = _get_int(config.get("cnpg_hpa_min_replicas") or os.getenv("CNPG_HPA_MIN_REPLICAS") or "2", 2)
+hpa_max_replicas = _get_int(config.get("cnpg_hpa_max_replicas") or os.getenv("CNPG_HPA_MAX_REPLICAS") or "10", 10)
 
 if metallb_ip_range:
     metallb_ip_range_list = [metallb_ip_range]
@@ -74,7 +101,7 @@ kubernetes_provider = Provider(
 if network_mode == "metallb":
     if not metallb_ip_range_list:
         raise Exception("network_mode='metallb' requires 'metallb_ip_range' config.")
-    
+
     metallb = MetalLBService(
         resource_name="metallb",
         kubernetes_provider=kubernetes_provider,
@@ -90,10 +117,67 @@ traefik = TraefikIngress(
     opts=pulumi.ResourceOptions(depends_on=[cluster])
 )
 
+cert_manager = CertManagerService(
+    resource_name="cert-manager",
+    kubernetes_provider=kubernetes_provider,
+    email="andresjc2008@gmail.com",
+    environment=letsencrypt_env,
+    enable_staging=True,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+)
+
+cnpg_operator = CnpgOperator(
+    resource_name="cnpg-operator",
+    kubernetes_provider=kubernetes_provider,
+    opts=pulumi.ResourceOptions(depends_on=[cluster])
+)
+
+cnpg_cluster = CnpgCluster(
+    resource_name="cnpg-cluster",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace,
+    storage_class=cnpg_storage_class,
+    volume_size=cnpg_volume_size,
+    instances=cnpg_instances,
+    postgres_version=cnpg_pg_version,
+    database_name=cnpg_db_name,
+    app_username=cnpg_app_user,
+    app_password=cnpg_app_password,
+    superuser_password=cnpg_superuser_password,
+    opts=pulumi.ResourceOptions(depends_on=[cnpg_operator])
+)
+
+pgbouncer_poolers = CnpgPgbouncer(
+    resource_name="cnpg-pgbouncer",
+    kubernetes_provider=kubernetes_provider,
+    cluster_namespace=cnpg_cluster.namespace,
+    cluster_name=cnpg_cluster.cluster_name,
+    app_secret_name=cnpg_cluster.app_secret_name,
+    replicas=cnpg_pooler_replicas,
+    max_client_conn=cnpg_pooler_max_conn,
+    default_pool_size=cnpg_pooler_default_size,
+    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
+)
+
+pgbouncer_hpa = CnpgPgbouncerHpa(
+    resource_name="cnpg-pgbouncer",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_cluster.namespace,
+    rw_deployment=pgbouncer_poolers.rw_name,
+    ro_deployment=pgbouncer_poolers.ro_name,
+    min_replicas=hpa_min_replicas,
+    max_replicas=hpa_max_replicas,
+    target_active_connections=hpa_target_conns,
+    opts=pulumi.ResourceOptions(depends_on=[pgbouncer_poolers])
+)
 
 pulumi.export("kubeconfig", cluster.kubeconfig)
 pulumi.export("server_ip", server_ip)
 pulumi.export("network_mode", network_mode)
+pulumi.export("letsencrypt_env", letsencrypt_env)
+pulumi.export("issuer_active", cert_manager.active_issuer_name)
+pulumi.export("issuer_production", cert_manager.production_issuer_name)
+pulumi.export("issuer_staging", cert_manager.staging_issuer_name)
 pulumi.export("traefik_dashboard_url", f"http://traefik.{server_ip}.nip.io/dashboard/")
 
 argocd_domain = f"argocd.{server_ip}.nip.io"
@@ -103,7 +187,8 @@ argocd = ArgoCDService(
     kubernetes_provider=kubernetes_provider,
     network_mode=network_mode,
     domain=argocd_domain,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik, cert_manager])
 )
 
 pulumi.export("argocd_url", f"https://{argocd_domain}")
@@ -122,7 +207,8 @@ redis = RedisService(
     resource_name="redis-service",
     kubernetes_provider=kubernetes_provider,
     domain=redis_domain,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik, cert_manager])
 )
 pulumi.export("redis_insight_url", redis.url)
 pulumi.export("redis_password", "redispassword")
@@ -134,7 +220,8 @@ rabbitmq = RabbitMQService(
     resource_name="rabbitmq-service",
     kubernetes_provider=kubernetes_provider,
     domain=rabbitmq_domain,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik, cert_manager])
 )
 
 pulumi.export("rabbitmq_management_url", rabbitmq.url)
@@ -148,3 +235,17 @@ postgres = PostgresService(
 
 pulumi.export("postgres_direct_connection", f"postgresql://appuser:apppassword@{server_ip}:30432/appdb")
 pulumi.export("postgres_pgbouncer_connection", f"postgresql://appuser:apppassword@{server_ip}:30433/appdb")
+
+cnpg_rw_host = f"pg-cluster-rw.{cnpg_cluster.namespace}.svc.cluster.local"
+cnpg_ro_host = f"pg-cluster-ro.{cnpg_cluster.namespace}.svc.cluster.local"
+pgb_rw_host = f"{pgbouncer_poolers.rw_service}.{cnpg_cluster.namespace}.svc.cluster.local"
+pgb_ro_host = f"{pgbouncer_poolers.ro_service}.{cnpg_cluster.namespace}.svc.cluster.local"
+
+pulumi.export("cnpg_rw_service", cnpg_rw_host)
+pulumi.export("cnpg_ro_service", cnpg_ro_host)
+pulumi.export("pgbouncer_rw_service", pgb_rw_host)
+pulumi.export("pgbouncer_ro_service", pgb_ro_host)
+pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_host}:5432/{cnpg_db_name}")
+pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_host}:5432/{cnpg_db_name}")
+pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_rw_host}:5432/{cnpg_db_name}")
+pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_ro_host}:5432/{cnpg_db_name}")
