@@ -130,6 +130,9 @@ class TraefikIngress(pulumi.ComponentResource):
         if chart_version:
             release_args.version = chart_version
 
+        # Explicitly set the release name to avoid random suffixes and ownership conflicts
+        release_args.name = f"{resource_name}-release"
+
         self.release = Release(
             f"{resource_name}-release",
             args=release_args,
