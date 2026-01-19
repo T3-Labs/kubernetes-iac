@@ -65,8 +65,8 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         self.ro_name = ro_pooler.metadata["name"]
         self.namespace = cluster_namespace
 
-        self.rw_service = f"{self.rw_name}-svc"
-        self.ro_service = f"{self.ro_name}-svc"
+        self.rw_service = self.rw_name.apply(lambda n: f"{n}-svc")
+        self.ro_service = self.ro_name.apply(lambda n: f"{n}-svc")
 
         self.register_outputs({
             "rw_pooler": self.rw_name,
