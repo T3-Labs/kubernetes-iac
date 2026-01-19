@@ -1,6 +1,7 @@
 import os
 import pulumi
 from pulumi_kubernetes import Provider
+import pulumi_command as command
 
 from src.infrastructure.cluster import Rke2Cluster
 from src.services.traefik import TraefikIngress
@@ -95,7 +96,7 @@ cluster = Rke2Cluster(
 
 kubernetes_provider = Provider(
     "k8s-provider",
-    kubeconfig=cluster.kubeconfig
+    kubeconfig=cluster.kubeconfig,
 )
 
 if network_mode == "metallb":
@@ -132,6 +133,21 @@ cnpg_operator = CnpgOperator(
     opts=pulumi.ResourceOptions(depends_on=[cluster])
 )
 
+
+cnpg_dependency = [cnpg_operator.manifest]
+if install_mode == "ssh":
+    cnpg_ready_check = command.remote.Command(
+        "cnpg-ready-check",
+        connection=command.remote.ConnectionArgs(
+            host=server_ip,
+            user=ssh_user,
+            private_key=ssh_private_key,
+        ),
+        create="sudo /bin/bash -c 'until /var/lib/rancher/rke2/bin/kubectl get ns cnpg-system --kubeconfig /etc/rancher/rke2/rke2.yaml; do sleep 5; done; /var/lib/rancher/rke2/bin/kubectl rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig /etc/rancher/rke2/rke2.yaml && sleep 10'",
+        opts=pulumi.ResourceOptions(depends_on=[cnpg_operator.manifest], parent=cnpg_operator)
+    )
+    cnpg_dependency = [cnpg_ready_check]
+
 cnpg_cluster = CnpgCluster(
     resource_name="cnpg-cluster",
     kubernetes_provider=kubernetes_provider,
@@ -144,13 +160,13 @@ cnpg_cluster = CnpgCluster(
     app_username=cnpg_app_user,
     app_password=cnpg_app_password,
     superuser_password=cnpg_superuser_password,
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_operator])
+    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency)
 )
 
 pgbouncer_poolers = CnpgPgbouncer(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
-    cluster_namespace=cnpg_cluster.namespace,
+    cluster_namespace=cnpg_namespace,
     cluster_name=cnpg_cluster.cluster_name,
     app_secret_name=cnpg_cluster.app_secret_name,
     replicas=cnpg_pooler_replicas,
@@ -162,7 +178,7 @@ pgbouncer_poolers = CnpgPgbouncer(
 pgbouncer_hpa = CnpgPgbouncerHpa(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_cluster.namespace,
+    namespace=cnpg_namespace,
     rw_deployment=pgbouncer_poolers.rw_name,
     ro_deployment=pgbouncer_poolers.ro_name,
     min_replicas=hpa_min_replicas,
@@ -236,10 +252,10 @@ postgres = PostgresService(
 pulumi.export("postgres_direct_connection", f"postgresql://appuser:apppassword@{server_ip}:30432/appdb")
 pulumi.export("postgres_pgbouncer_connection", f"postgresql://appuser:apppassword@{server_ip}:30433/appdb")
 
-cnpg_rw_host = f"pg-cluster-rw.{cnpg_cluster.namespace}.svc.cluster.local"
-cnpg_ro_host = f"pg-cluster-ro.{cnpg_cluster.namespace}.svc.cluster.local"
-pgb_rw_host = f"{pgbouncer_poolers.rw_service}.{cnpg_cluster.namespace}.svc.cluster.local"
-pgb_ro_host = f"{pgbouncer_poolers.ro_service}.{cnpg_cluster.namespace}.svc.cluster.local"
+cnpg_rw_host = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
+cnpg_ro_host = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
+pgb_rw_host = pulumi.Output.concat(pgbouncer_poolers.rw_service, ".", cnpg_namespace, ".svc.cluster.local")
+pgb_ro_host = pulumi.Output.concat(pgbouncer_poolers.ro_service, ".", cnpg_namespace, ".svc.cluster.local")
 
 pulumi.export("cnpg_rw_service", cnpg_rw_host)
 pulumi.export("cnpg_ro_service", cnpg_ro_host)
@@ -247,5 +263,5 @@ pulumi.export("pgbouncer_rw_service", pgb_rw_host)
 pulumi.export("pgbouncer_ro_service", pgb_ro_host)
 pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_host}:5432/{cnpg_db_name}")
 pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_host}:5432/{cnpg_db_name}")
-pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_rw_host}:5432/{cnpg_db_name}")
-pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_ro_host}:5432/{cnpg_db_name}")
+pulumi.export("pgbouncer_rw_connection_string", pgb_rw_host.apply(lambda host: f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{host}:5432/{cnpg_db_name}"))
+pulumi.export("pgbouncer_ro_connection_string", pgb_ro_host.apply(lambda host: f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{host}:5432/{cnpg_db_name}"))

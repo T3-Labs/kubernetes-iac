@@ -122,32 +122,12 @@ class CnpgCluster(pulumi.ComponentResource):
                 },
                 "replicationSlots": {
                     "highAvailability": {"enabled": True},
-                    "updateInterval": "30s",
+                    "updateInterval": 30,
                 },
                 "postgresql": {
                     "parameters": parameters,
                 },
                 "monitoring": {"enablePodMonitor": True},
-                "serviceTemplates": [
-                    {
-                        "metadata": {"name": "pg-cluster-rw"},
-                        "spec": {
-                            "type": "ClusterIP",
-                            "ports": [
-                                {"name": "postgresql", "port": 5432}
-                            ]
-                        }
-                    },
-                    {
-                        "metadata": {"name": "pg-cluster-ro"},
-                        "spec": {
-                            "type": "ClusterIP",
-                            "ports": [
-                                {"name": "postgresql", "port": 5432}
-                            ]
-                        }
-                    }
-                ],
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[ns, app_secret, superuser_secret])
         )
