@@ -102,13 +102,11 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                 "cluster": {"name": cluster_name},
                 "instances": replicas,
                 "type": pooler_type,
-                "poolerSecret": {"name": app_secret_name},
                 "pgbouncer": {
                     "poolMode": "transaction",
                     "parameters": parameters,
                 },
                 "serviceTemplate": {
-                    "metadata": {"name": f"{name}-svc"},
                     "spec": {
                         "type": "ClusterIP",
                         "ports": [
