@@ -9,7 +9,6 @@ from src.services.metallb import MetalLBService
 from src.services.redis import RedisService
 from src.services.argocd import ArgoCDService
 from src.services.rabbitmq import RabbitMQService
-from src.services.postgres import PostgresService
 from src.services.cert_manager import CertManagerService
 from src.services.cnpg_operator import CnpgOperator
 from src.services.postgres_cnpg import CnpgCluster
@@ -243,14 +242,6 @@ rabbitmq = RabbitMQService(
 pulumi.export("rabbitmq_management_url", rabbitmq.url)
 pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
 
-postgres = PostgresService(
-    resource_name="postgres-service",
-    kubernetes_provider=kubernetes_provider,
-    opts=pulumi.ResourceOptions(depends_on=[cluster])
-)
-
-pulumi.export("postgres_direct_connection", f"postgresql://appuser:apppassword@{server_ip}:30432/appdb")
-pulumi.export("postgres_pgbouncer_connection", f"postgresql://appuser:apppassword@{server_ip}:30433/appdb")
 
 cnpg_rw_host = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
 cnpg_ro_host = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
