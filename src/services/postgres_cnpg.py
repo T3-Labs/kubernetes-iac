@@ -94,6 +94,8 @@ class CnpgCluster(pulumi.ComponentResource):
             "statement_timeout": "30s",
             "log_autovacuum_min_duration": "1s",
             "log_checkpoints": "on",
+            "shared_preload_libraries": "timescaledb,pg_cron,pgaudit,pg_stat_statements,pgvector,hstore",
+            "cron.database_name": database_name,
         }
 
         cluster = k8s.apiextensions.CustomResource(
@@ -106,7 +108,7 @@ class CnpgCluster(pulumi.ComponentResource):
             },
             spec={
                 "instances": instances,
-                "imageName": f"ghcr.io/cloudnative-pg/postgresql:{postgres_version}",
+                "imageName": f"docker.io/timescale/timescaledb-ha:pg{postgres_version}",
                 "primaryUpdateStrategy": "unsupervised",
                 "superuserSecret": {"name": superuser_secret.metadata.name},
                 "bootstrap": {
@@ -114,6 +116,16 @@ class CnpgCluster(pulumi.ComponentResource):
                         "database": database_name,
                         "owner": app_username,
                         "secret": {"name": app_secret.metadata.name},
+                        "postInitTemplateSQL": [
+                            "CREATE EXTENSION IF NOT EXISTS \"postgis\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"pgcrypto\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"pg_cron\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"pgaudit\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"timescaledb\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"vector\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"pg_stat_statements\";",
+                            "CREATE EXTENSION IF NOT EXISTS \"hstore\";",
+                        ]
                     }
                 },
                 "storage": {
