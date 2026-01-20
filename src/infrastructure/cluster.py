@@ -60,14 +60,15 @@ class Rke2Cluster(pulumi.ComponentResource):
         self,
         name: str,
         create: str,
+        delete: Optional[str] = None,
         depends_on: Optional[list] = None
     ) -> pulumi.CustomResource:
         opts = pulumi.ResourceOptions(parent=self)
         if depends_on:
             opts = pulumi.ResourceOptions(parent=self, depends_on=depends_on)
         if self.use_local:
-            return local.Command(name, create=create, opts=opts)
-        return remote.Command(name, connection=self.connection_args, create=create, opts=opts)
+            return local.Command(name, create=create, delete=delete, opts=opts)
+        return remote.Command(name, connection=self.connection_args, create=create, delete=delete, opts=opts)
 
     def _create_rke2_config(self, resource_name: str) -> None:
         needs_sudo = self.use_local or (self.ssh_user and self.ssh_user != "root")
@@ -87,9 +88,13 @@ class Rke2Cluster(pulumi.ComponentResource):
 
     def _install_rke2(self, resource_name: str) -> None:
         create_cmd = "curl -sfL https://get.rke2.io | sudo sh -"
+        # Clean up RKE2 when destroying the stack
+        delete_cmd = "sudo /usr/local/bin/rke2-uninstall.sh || true"
+        
         self.install_command = self._run_command(
             f"{resource_name}-install",
-            create_cmd,
+            create=create_cmd,
+            delete=delete_cmd,
             depends_on=[self.config_command]
         )
 
