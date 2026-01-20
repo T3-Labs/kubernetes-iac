@@ -100,7 +100,7 @@ class TraefikIngress(pulumi.ComponentResource):
             "additionalArguments": [
                 "--api.insecure=true",
                 "--api.dashboard=true",
-                "--providers.kubernetesingress.ingressclass=traefik",
+                "--providers.kubernetesingress.ingressclass=traefik-ingress-release",
                 "--providers.kubernetescrd.allowCrossNamespace=true"
             ],
             "providers": {
