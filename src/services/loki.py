@@ -29,6 +29,20 @@ class LokiService(pulumi.ComponentResource):
                     "type": "filesystem"
                 },
                 "auth_enabled": False, # Disable multi-tenancy for simplicity
+                "schemaConfig": {
+                    "configs": [
+                        {
+                            "from": "2024-01-01",
+                            "store": "tsdb",
+                            "object_store": "filesystem",
+                            "schema": "v13",
+                            "index": {
+                                "prefix": "index_",
+                                "period": "24h"
+                            }
+                        }
+                    ]
+                }
             },
             "deploymentMode": "SingleBinary",
             "singleBinary": {
