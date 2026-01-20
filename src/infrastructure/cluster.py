@@ -110,11 +110,26 @@ class Rke2Cluster(pulumi.ComponentResource):
         )
 
     def _retrieve_kubeconfig(self, resource_name: str) -> None:
-        create_cmd = "sudo cat /etc/rancher/rke2/rke2.yaml"
-        kubeconfig_raw = self._run_command(
+        ).stdout
+
+        # Verify API is actually ready
+        # This prevents "cluster unreachable" errors in downstream providers
+        api_check_cmd = (
+            f"export KUBECONFIG=/etc/rancher/rke2/rke2.yaml && "
+            f"timeout 300s bash -c 'until {sudo_prefix}/var/lib/rancher/rke2/bin/kubectl get nodes; do sleep 5; done'"
+        )
+        
+        self.api_ready = self._run_command(
+            f"{resource_name}-api-ready",
+            api_check_cmd,
+            depends_on=[self.wait_command]
+        )
+
+        # Retrieve kubeconfig only after API is ready
+        self.kubeconfig_raw = self._run_command(
             f"{resource_name}-kubeconfig-read",
             create_cmd,
-            depends_on=[self.wait_command]
+            depends_on=[self.api_ready]
         ).stdout
 
         def replace_server_address(config_content: str) -> str:
@@ -122,5 +137,5 @@ class Rke2Cluster(pulumi.ComponentResource):
                 return ""
             return config_content.replace("127.0.0.1", self.server_ip)
 
-        self.kubeconfig = kubeconfig_raw.apply(replace_server_address)
+        self.kubeconfig = self.kubeconfig_raw.apply(replace_server_address)
 

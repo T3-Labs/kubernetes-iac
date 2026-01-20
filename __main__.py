@@ -93,11 +93,15 @@ cluster = Rke2Cluster(
     install_mode=install_mode,
 )
 
+# --- LEVEL 1: System Layer (Depends on Cluster) ---
+# Resources that provide core cluster functionality (Ingress, Certs, Operators, Storage, LB)
+
 kubernetes_provider = Provider(
     "k8s-provider",
     kubeconfig=cluster.kubeconfig,
 )
 
+# 1.1 MetalLB (Network Layer)
 if network_mode == "metallb":
     if not metallb_ip_range_list:
         raise Exception("network_mode='metallb' requires 'metallb_ip_range' config.")
@@ -109,30 +113,64 @@ if network_mode == "metallb":
         namespace="metallb-system",
         opts=pulumi.ResourceOptions(depends_on=[cluster])
     )
+    system_layer_deps = [cluster, metallb]
+else:
+    system_layer_deps = [cluster]
 
+# 1.2 Traefik (Ingress Layer)
 traefik = TraefikIngress(
     resource_name="traefik-ingress",
     kubernetes_provider=kubernetes_provider,
     network_mode=network_mode,
-    opts=pulumi.ResourceOptions(depends_on=[cluster])
+    opts=pulumi.ResourceOptions(depends_on=system_layer_deps)
 )
 
+# 1.3 Cert Manager (Security Layer)
 cert_manager = CertManagerService(
     resource_name="cert-manager",
     kubernetes_provider=kubernetes_provider,
     email="andresjc2008@gmail.com",
     environment=letsencrypt_env,
     enable_staging=True,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik])
+    opts=pulumi.ResourceOptions(depends_on=[traefik])
 )
 
+# 1.4 CNPG Operator
 cnpg_operator = CnpgOperator(
     resource_name="cnpg-operator",
     kubernetes_provider=kubernetes_provider,
     opts=pulumi.ResourceOptions(depends_on=[cluster])
 )
 
+system_ready = [traefik, cert_manager, cnpg_operator]
 
+
+# --- LEVEL 2: Data Layer (Depends on System Layer) ---
+# Databases, Queues, Caches
+
+# 2.1 Redis
+redis_domain = f"redis.{server_ip}.nip.io"
+redis = RedisService(
+    resource_name="redis-service",
+    kubernetes_provider=kubernetes_provider,
+    domain=redis_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+# 2.2 RabbitMQ
+rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
+rabbitmq = RabbitMQService(
+    resource_name="rabbitmq-service",
+    kubernetes_provider=kubernetes_provider,
+    domain=rabbitmq_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+# 2.3 CNPG Cluster (Postgres)
+# Needs Operator + CertManager (if we used it for CNPG, but here mainly Operator)
+# We recreate the specific dependency check logic for CNPG
 cnpg_dependency = [cnpg_operator.manifest]
 if install_mode == "ssh":
     cnpg_ready_check = command.remote.Command(
@@ -145,6 +183,7 @@ if install_mode == "ssh":
         create="sudo /bin/bash -c 'until /var/lib/rancher/rke2/bin/kubectl get ns cnpg-system --kubeconfig /etc/rancher/rke2/rke2.yaml; do sleep 5; done; /var/lib/rancher/rke2/bin/kubectl rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig /etc/rancher/rke2/rke2.yaml && sleep 10'",
         opts=pulumi.ResourceOptions(depends_on=[cnpg_operator.manifest], parent=cnpg_operator)
     )
+    # Check depends on operator, and cluster depends on check
     cnpg_dependency = [cnpg_ready_check]
 
 cnpg_cluster = CnpgCluster(
@@ -159,9 +198,16 @@ cnpg_cluster = CnpgCluster(
     app_username=cnpg_app_user,
     app_password=cnpg_app_password,
     superuser_password=cnpg_superuser_password,
-    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency)
+    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency) # Implicitly depends on system_ready via operator
 )
 
+data_layer_ready = [redis, rabbitmq, cnpg_cluster]
+
+
+# --- LEVEL 3: Application Layer (Depends on Data/System) ---
+# Applications that consume data services
+
+# 3.1 PgBouncer config
 pgbouncer_poolers = CnpgPgbouncer(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
@@ -174,6 +220,7 @@ pgbouncer_poolers = CnpgPgbouncer(
     opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
 )
 
+# 3.2 HPA
 pgbouncer_hpa = CnpgPgbouncerHpa(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
@@ -186,6 +233,19 @@ pgbouncer_hpa = CnpgPgbouncerHpa(
     opts=pulumi.ResourceOptions(depends_on=[pgbouncer_poolers])
 )
 
+# 3.3 ArgoCD
+argocd_domain = f"argocd.{server_ip}.nip.io"
+argocd = ArgoCDService(
+    resource_name="argocd-gitops",
+    kubernetes_provider=kubernetes_provider,
+    network_mode=network_mode,
+    domain=argocd_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=system_ready) # ArgoCD needs Ingress + Certs
+)
+
+# --- EXPORTS ---
+
 pulumi.export("kubeconfig", cluster.kubeconfig)
 pulumi.export("server_ip", server_ip)
 pulumi.export("network_mode", network_mode)
@@ -194,17 +254,6 @@ pulumi.export("issuer_active", cert_manager.active_issuer_name)
 pulumi.export("issuer_production", cert_manager.production_issuer_name)
 pulumi.export("issuer_staging", cert_manager.staging_issuer_name)
 pulumi.export("traefik_dashboard_url", f"http://traefik.{server_ip}.nip.io/dashboard/")
-
-argocd_domain = f"argocd.{server_ip}.nip.io"
-
-argocd = ArgoCDService(
-    resource_name="argocd-gitops",
-    kubernetes_provider=kubernetes_provider,
-    network_mode=network_mode,
-    domain=argocd_domain,
-    issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik, cert_manager])
-)
 
 pulumi.export("argocd_url", f"https://{argocd_domain}")
 pulumi.export(
@@ -216,32 +265,12 @@ pulumi.export(
     ),
 )
 
-redis_domain = f"redis.{server_ip}.nip.io"
-
-redis = RedisService(
-    resource_name="redis-service",
-    kubernetes_provider=kubernetes_provider,
-    domain=redis_domain,
-    issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik, cert_manager])
-)
 pulumi.export("redis_insight_url", redis.url)
 pulumi.export("redis_password", "redispassword")
 pulumi.export("redis_local_access", f"{server_ip}:30379")
 
-rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
-
-rabbitmq = RabbitMQService(
-    resource_name="rabbitmq-service",
-    kubernetes_provider=kubernetes_provider,
-    domain=rabbitmq_domain,
-    issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=[cluster, traefik, cert_manager])
-)
-
 pulumi.export("rabbitmq_management_url", rabbitmq.url)
 pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
-
 
 cnpg_rw_host = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
 cnpg_ro_host = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
