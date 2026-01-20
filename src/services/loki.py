@@ -35,15 +35,21 @@ class LokiService(pulumi.ComponentResource):
                 "replicas": 1,
                 "persistence": {
                     "enabled": True,
-                    "size": "10Gi"
+                    "size": "10Gi",
+                    "storageClass": "local-path"
                 }
             },
+            # Explicitly disable SimpleScalable targets to avoid conflict
+            "read": {"replicas": 0},
+            "write": {"replicas": 0},
+            "backend": {"replicas": 0},
             # Disable sub-charts we don't need or want to manage separately
             "monitoring": {
                 "selfMonitoring": {"enabled": False},
                 "lokiCanary": {"enabled": False}
             },
-            "test": {"enabled": False}
+            "test": {"enabled": False},
+            "gateway": {"enabled": False}
         }
 
         if custom_values:
@@ -60,7 +66,8 @@ class LokiService(pulumi.ComponentResource):
                 namespace=namespace,
                 create_namespace=True,
                 values=default_values,
-                timeout=300,
+                timeout=1800,
+                skip_await=True,  # Don't wait for full rollout
             ),
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )

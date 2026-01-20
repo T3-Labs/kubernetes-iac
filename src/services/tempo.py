@@ -48,7 +48,8 @@ class TempoService(pulumi.ComponentResource):
                 namespace=namespace,
                 create_namespace=True,
                 values=default_values,
-                timeout=300,
+                timeout=1800,
+                skip_await=True,  # Don't wait for full rollout
             ),
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
