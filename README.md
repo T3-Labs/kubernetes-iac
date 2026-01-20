@@ -1,212 +1,121 @@
-# On-Premise Kubernetes Infrastructure with Pulumi
+# On-Premise Kubernetes Infrastructure "LGTM" Stack
 
-Este projeto provisiona uma infraestrutura completa de Kubernetes on-premise usando RKE2 (Rancher Kubernetes Engine 2), com Traefik como Ingress Controller e ArgoCD para GitOps.
+Este projeto provisiona uma infraestrutura completa de Kubernetes on-premise com foco em **Observabilidade Total** (LGTM Stack) e arquitetura robusta em camadas.
 
-## 📋 Requisitos
+## 🏗️ Arquitetura em Camadas
 
-- Python 3.12+
-- UV (gerenciador de pacotes)
-- Pulumi CLI
-- Servidor Linux local ou remoto
-- Se remoto: acesso SSH com chave e privilégios root ou sudo
-- Se local: privilégios sudo sem senha para instalar serviços
+O deploy é orquestrado em estágios rigorosos para garantir estabilidade:
 
-## 🏗️ Arquitetura
+### **Level 0: Infraestrutura**
+*   **RKE2**: Cluster Kubernetes certificado pela CNCF.
 
-```
-src/
-├── infrastructure/
-│   └── cluster.py          # Provisionamento do cluster RKE2 (local ou via SSH)
-└── services/
-    ├── traefik.py          # Ingress Controller
-    └── argocd.py           # GitOps CD
-```
+### **Level 1: System Layer** (Core)
+*   **MetalLB**: Load Balancer para Bare Metal.
+*   **Traefik**: Ingress Controller (HTTP/HTTPS + TCP Routing).
+*   **Cert-Manager**: Gestão automática de certificados TLS (Let's Encrypt).
+*   **CNPG Operator**: Operador para Postgres Cloud Native.
 
-## 🚀 Instalação
+### **Level 2: Data & Observability Layer** (LGTM)
+*   **Loki**: Banco de dados de Logs (indexação eficiente por labels).
+*   **Grafana**: Painel de visualização unificado (Métricas, Logs, Traces).
+*   **Tempo**: Backend de Tracing Distribuído.
+*   **Prometheus**: Coleta de métricas de infraestrutura e aplicações.
+*   **Promtail**: Agente de coleta de logs (envia para Loki).
+*   **OpenTelemetry Collector**: Gateway para receber traces e métricas das aplicações.
+*   **Redis** & **RabbitMQ**: Serviços de dados auxiliares.
+*   **CNPG Cluster**: Cluster PostgreSQL de alta disponibilidade.
 
-### 1. Instalar UV (se ainda não tiver)
+### **Level 3: Application Layer**
+*   **ArgoCD**: GitOps para Continuous Delivery.
+*   **PgBouncer**: Connection Pooler para Postgres (RW/RO split).
+*   **KEDA/HPA**: Autoscaling baseado em métricas.
 
+---
+
+## 🚀 Como Usar
+
+### Pré-requisitos
+*   **Python 3.12+** e **UV** (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
+*   **Pulumi CLI**
+*   Acesso **SSH** ao servidor de destino (ou `sudo` local).
+
+### Instalação
+
+1.  **Clone e Instale Dependências**:
+    ```bash
+    cd /home/andre/k8s
+    uv sync
+    ```
+
+2.  **Configurar Variáveis**:
+    ```bash
+    pulumi config set install_mode ssh (ou local)
+    pulumi config set server_ip 192.168.2.3
+    pulumi config set ssh_user andre
+    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_rsa)"
+    ```
+
+3.  **Deploy**:
+    ```bash
+    uv run pulumi up
+    ```
+
+---
+
+## 🌐 Acesso aos Serviços
+
+Todos os serviços são expostos via **Traefik** usando o domínio `nip.io` (baseado no IP do servidor).
+
+| Serviço | URL | Credenciais (Default) |
+| :--- | :--- | :--- |
+| **Grafana** | `https://grafana.192.168.2.3.nip.io` | `admin` / `adminpassword` |
+| **ArgoCD** | `https://argocd.192.168.2.3.nip.io` | `admin` / (Ver comando abaixo) |
+| **Traefik** | `http://traefik.192.168.2.3.nip.io/dashboard/` | Acesso livre (interno) |
+| **RabbitMQ**| `https://rabbitmq.192.168.2.3.nip.io` | `user` / `password` |
+| **Redis** | `https://redis.192.168.2.3.nip.io` | `redispassword` |
+
+### Senha do ArgoCD
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
+pulumi stack output argocd_admin_password_command | bash
 ```
 
-### 2. Instalar Pulumi CLI
+---
 
+## 📡 Conexão com Banco de Dados (Postgres)
+
+O acesso externo é roteado via **TCP SNI** na porta **5432**. Você **DEVE** usar SSL (`sslmode=require`) e o hostname correto para o roteamento funcionar.
+
+*   **Escrita (Primary)**: `pg-write.192.168.2.3.nip.io:5432`
+*   **Leitura (Replicas)**: `pg-read.192.168.2.3.nip.io:5432`
+
+**Exemplo de conexão:**
 ```bash
-curl -fsSL https://get.pulumi.com | sh
+psql "host=pg-write.192.168.2.3.nip.io port=5432 user=appuser password=apppassword sslmode=require dbname=appdb"
 ```
 
-### 3. Clonar e Configurar o Projeto
+---
 
-```bash
-cd /home/andre/k8s
-uv sync
-```
+## �️‍♂️ Guia de Observabilidade (OTel & Logs)
 
-### 4. Configurar o Pulumi
+Sua aplicação deve ser instrumentada para enviar dados para o cluster.
 
-Inicialize o stack do Pulumi:
+### 1. Traces & Métricas (OpenTelemetry)
+Aponte o SDK da sua aplicação (Python, Java, Node, Go) para o **OTel Collector**:
+*   **Endpoint gRPC**: `otel-collector.cnpg-database.svc.cluster.local:4317`
+*   **Endpoint HTTP**: `otel-collector.cnpg-database.svc.cluster.local:4318`
 
-```bash
-pulumi login --local  # ou use pulumi login para Pulumi Cloud
-pulumi stack init dev
-```
+> Os traces aparecerão automaticamente no **Grafana** (Explore -> DataSource **Tempo**).
 
-### 5. Configurar Variáveis Sensíveis
+### 2. Logs (Loki)
+Não é necessária configuração na aplicação!
+*   Basta escrever logs para `stdout` / `stderr`.
+*   O **Promtail** captura automaticamente.
+*   Visualize no **Grafana** (Explore -> DataSource **Loki**).
+*   Filtre por: `{app="nome-do-seu-deploy"}`.
 
-#### Instalação local (mesma máquina)
-
-```bash
-pulumi config set install_mode local
-pulumi config set server_ip 127.0.0.1  # opcional, default é 127.0.0.1
-```
-
-#### Instalação remota (via SSH)
-
-```bash
-pulumi config set install_mode ssh
-pulumi config set server_ip 192.168.2.3
-pulumi config set ssh_user root
-pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_rsa)"
-```
-
-**Nota:** Se usar um usuário diferente de `root`, certifique-se de que ele tenha privilégios sudo sem senha para os comandos de instalação.
-
-## 📦 Deploy
-
-Execute o provisionamento completo:
-
-```bash
-pulumi up
-```
-
-O Pulumi irá:
-1. Conectar via SSH (modo ssh) ou executar localmente (modo local)
-2. Instalar e configurar o RKE2
-3. Recuperar o kubeconfig
-4. Instalar o Traefik Ingress Controller
-5. Instalar o ArgoCD
-
-## 🔍 Verificação
-
-Após o deploy, você pode verificar os recursos:
-
-```bash
-# Ver as saídas exportadas
-pulumi stack output
-
-# Salvar o kubeconfig localmente
-pulumi stack output kubeconfig > ~/.kube/config-onprem
-
-# Testar conexão
-export KUBECONFIG=~/.kube/config-onprem
-kubectl get nodes
-kubectl get pods -A
-```
-
-## 🌐 Acessar Serviços
-
-### Traefik Dashboard
-
-```bash
-kubectl port-forward -n traefik $(kubectl get pods -n traefik -l app.kubernetes.io/name=traefik -o name) 9000:9000
-# Acesse: http://localhost:9000/dashboard/
-```
-
-### ArgoCD
-
-```bash
-# Obter senha inicial do admin
-kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
-
-# Port-forward para acessar a UI
-kubectl port-forward svc/argocd-gitops-release-server -n argocd 8080:443
-# Acesse: https://localhost:8080
-# Usuário: admin
-# Senha: (obtida no comando acima)
-```
-
-## 🧹 Destruir Infraestrutura
-
-Para remover todos os recursos:
-
-```bash
-pulumi destroy
-```
-
-**Atenção:** Isso irá desinstalar o RKE2 do servidor, mas alguns arquivos de configuração podem permanecer em `/etc/rancher/rke2/`.
-
-## 🔧 Customização
-
-### Traefik
-
-Edite `src/services/traefik.py` para modificar valores do Helm chart:
-
-```python
-custom_values = {
-    "deployment": {
-        "replicas": 3
-    }
-}
-```
-
-### ArgoCD
-
-Edite `src/services/argocd.py` para customizar a instalação:
-
-```python
-custom_values = {
-    "server": {
-        "replicas": 2
-    }
-}
-```
-
-## 📚 Componentes
-
-### RKE2 (Rancher Kubernetes Engine 2)
-
-- Distribuição Kubernetes certificada pela CNCF
-- Totalmente compatível com upstream Kubernetes
-- Runtime: containerd
-- Sem limitações do K3s
-
-### Traefik
-
-- Ingress Controller moderno
-- Suporte nativo a HTTP/2, gRPC, WebSocket
-- Descoberta automática de serviços
-- Dashboard integrado
-
-### ArgoCD
-
-- GitOps continuous delivery
-- Sincronização automática com repositórios Git
-- UI web intuitiva
-- Suporte a Helm, Kustomize, Jsonnet
+---
 
 ## 🐛 Troubleshooting
 
-### Erro de conexão SSH (modo ssh)
-
-Verifique se:
-- O servidor está acessível na rede
-- A chave SSH está correta
-- O usuário tem permissões adequadas
-
-### RKE2 não inicia
-
-```bash
-sudo journalctl -u rke2-server -f
-```
-
-### Pods não iniciam
-
-```bash
-kubectl get events -A --sort-by='.lastTimestamp'
-kubectl logs -n <namespace> <pod-name>
-```
-
-## 📝 Licença
-
-MIT
+*   **Cluster Unreachable**: O script agora possui uma verificação de prontidão (`kubectl get nodes`) antes de liberar o acesso aos Providers. Se falhar, verifique se o serviço `rke2-server` subiu no host.
+*   **Certificados Pendentes**: Verifique os logs do Cert-Manager. O ambiente `letsencrypt-production` tem limites de taxa; use `letsencrypt-staging` para testes.
