@@ -311,7 +311,7 @@ pulumi.export("issuer_production", cert_manager.production_issuer_name)
 pulumi.export("issuer_staging", cert_manager.staging_issuer_name)
 pulumi.export("traefik_dashboard_url", f"http://traefik.{server_ip}.nip.io/dashboard/")
 
-pulumi.export("argocd_url", f"https://{argocd_domain}")
+pulumi.export("argocd_url", f"http://{argocd_domain}")
 pulumi.export(
     "argocd_admin_password_command",
     pulumi.Output.concat(

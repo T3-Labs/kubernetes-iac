@@ -61,21 +61,12 @@ class ArgoCDService(pulumi.ComponentResource):
                     "enabled": True,
                     "ingressClassName": "traefik-ingress-release",
                     "annotations": {
-                        "cert-manager.io/cluster-issuer": issuer_name,
-                        "kubernetes.io/ingress.class": "traefik",
-                        "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
-                        "traefik.ingress.kubernetes.io/router.tls": "true",
+                        "traefik.ingress.kubernetes.io/router.entrypoints": "web",
                         "traefik.ingress.kubernetes.io/service.serversscheme": "http",
                     },
                     "hosts": [domain],
                     "paths": ["/"],
-                    "pathType": "Prefix",
-                    "tls": [
-                        {
-                            "hosts": [domain],
-                            "secretName": "argocd-server-tls"
-                        }
-                    ]
+                    "pathType": "Prefix"
                 }
             },
             "controller": {
@@ -118,7 +109,7 @@ class ArgoCDService(pulumi.ComponentResource):
         self.register_outputs({
             'release_name': self.release.name,
             'namespace': namespace,
-            'url': f"https://{domain}"
+            'url': f"http://{domain}"
         })
 
     def _deep_update(self, base_dict: Dict, update_dict: Dict) -> Dict:

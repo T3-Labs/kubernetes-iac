@@ -55,17 +55,8 @@ class RabbitMQService(pulumi.ComponentResource):
                 "pathType": "Prefix",
                 "ingressClassName": "traefik-ingress-release",
                 "servicePort": 15672,
-                "tls": [
-                    {
-                        "hosts": [domain],
-                        "secretName": "rabbitmq-tls"
-                    }
-                ],
                 "annotations": {
-                    "cert-manager.io/cluster-issuer": issuer_name,
-                    "kubernetes.io/ingress.class": "traefik",
-                    "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
-                    "traefik.ingress.kubernetes.io/router.tls": "true",
+                    "traefik.ingress.kubernetes.io/router.entrypoints": "web",
                     "pulumi.com/skipAwait": "true",
                 }
             }
@@ -88,7 +79,7 @@ class RabbitMQService(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
-        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"https://{d}")
+        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"http://{d}")
         self.amqp_url = pulumi.Output.from_input("amqp://user:password@<NODE_IP>:30672")
 
         self.register_outputs({

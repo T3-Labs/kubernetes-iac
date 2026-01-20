@@ -115,15 +115,12 @@ class RedisService(pulumi.ComponentResource):
             metadata=k8s.meta.v1.ObjectMetaArgs(
                 namespace=namespace,
                 annotations={
-                    "cert-manager.io/cluster-issuer": issuer_name,
-                    "kubernetes.io/ingress.class": "traefik",
-                    "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
-                    "traefik.ingress.kubernetes.io/router.tls": "true",
+                    "traefik.ingress.kubernetes.io/router.entrypoints": "web",
                     "pulumi.com/skipAwait": "true",
                 }
             ),
             spec=k8s.networking.v1.IngressSpecArgs(
-                ingress_class_name="traefik",
+                ingress_class_name="traefik-ingress-release",
                 rules=[
                     k8s.networking.v1.IngressRuleArgs(
                         host=domain,
@@ -142,17 +139,11 @@ class RedisService(pulumi.ComponentResource):
                             ]
                         )
                     )
-                ],
-                tls=[
-                    k8s.networking.v1.IngressTLSArgs(
-                        hosts=[domain],
-                        secret_name="redisinsight-tls"
-                    )
                 ]
             ),
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
-        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"https://{d}")
+        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"http://{d}")
         self.register_outputs({"url": self.url})
 

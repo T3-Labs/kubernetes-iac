@@ -43,20 +43,12 @@ class MonitoringService(pulumi.ComponentResource):
                 "adminPassword": grafana_admin_password,
                 "ingress": {
                     "enabled": True,
-                    "ingressClassName": "traefik-ingress-release",  # Must match actual IngressClass name
+                    "ingressClassName": "traefik-ingress-release",
                     "annotations": {
-                        "cert-manager.io/cluster-issuer": issuer_name,
-                        "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
-                        "traefik.ingress.kubernetes.io/router.tls": "true"
+                        "traefik.ingress.kubernetes.io/router.entrypoints": "web"
                     },
                     "hosts": [domain],
-                    "path": "/",
-                    "tls": [
-                        {
-                            "secretName": "grafana-tls",
-                            "hosts": [domain]
-                        }
-                    ]
+                    "path": "/"
                 },
                 "persistence": {
                     "enabled": False  # Ephemeral for simplicity/speed
@@ -121,7 +113,7 @@ class MonitoringService(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
-        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"https://{d}")
+        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"http://{d}")
         
         self.register_outputs({
             "url": self.url,
