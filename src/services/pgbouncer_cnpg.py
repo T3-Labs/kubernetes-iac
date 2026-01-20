@@ -168,6 +168,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                     }
                 }
             },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
     def _create_ingress_route_tcp(
