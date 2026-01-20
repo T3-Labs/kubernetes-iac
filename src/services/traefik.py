@@ -71,6 +71,12 @@ class TraefikIngress(pulumi.ComponentResource):
                     "expose": {"default": False},
                     "exposedPort": 9100,
                     "protocol": "TCP"
+                },
+                "postgresql": {
+                    "port": 5432,
+                    "expose": {"default": True},
+                    "exposedPort": 5432,
+                    "protocol": "TCP"
                 }
             },
             "service": service_block,
@@ -114,6 +120,7 @@ class TraefikIngress(pulumi.ComponentResource):
         if use_host_network:
             default_values["ports"]["web"]["hostPort"] = 80
             default_values["ports"]["websecure"]["hostPort"] = 443
+            default_values["ports"]["postgresql"]["hostPort"] = 5432
 
         if custom_values:
             self._deep_update(default_values, custom_values)

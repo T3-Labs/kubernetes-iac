@@ -61,6 +61,39 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             default_pool_size=default_pool_size,
         )
 
+        # Create IngressRouteTCP for external access
+        # HostSNI requires TLS to distinguish domains.
+        # Passthrough=True allows the backend (PgBouncer/CNPG) to handle TLS if configured,
+        # or just pass bytes if client sends SSL request.
+        # However, for SNI routing to work at Traefik level, the client MUST send ClientHello with SNI.
+        # Postgres SSLMode=require usually does this.
+
+        # We assume the user config passes a domain base, but here we construct it from the pooler names temporarily
+        # or rely on the user knowing to set up DNS/Hosts for:
+        # pg-write.192.168.2.3.nip.io
+        # pg-read.192.168.2.3.nip.io
+        # To make this dynamic based on the server_ip from main would pass it down,
+        # but for now we hardcode the pattern requested or use a variable if available.
+        # Ideally we should pass 'base_domain' to this component.
+        # As a quick fix, we'll assume a wildcard ingress or similar, but for TCP SNI we need exact match.
+        # I will inject the IngressRouteTCP using a helper method.
+
+        self._create_ingress_route_tcp(
+            name=f"{resource_name}-rw-ingress",
+            service_name=f"{resource_name}-rw-svc",
+            namespace=cluster_namespace,
+            domain_prefix="pg-write",
+            kubernetes_provider=kubernetes_provider
+        )
+
+        self._create_ingress_route_tcp(
+            name=f"{resource_name}-ro-ingress",
+            service_name=f"{resource_name}-ro-svc",
+            namespace=cluster_namespace,
+            domain_prefix="pg-read",
+            kubernetes_provider=kubernetes_provider
+        )
+
         self.rw_name = rw_pooler.metadata["name"]
         self.ro_name = ro_pooler.metadata["name"]
         self.namespace = cluster_namespace
@@ -133,6 +166,44 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                             }
                         ]
                     }
+                }
+            },
+        )
+
+    def _create_ingress_route_tcp(
+        self,
+        name: str,
+        service_name: str,
+        namespace: str,
+        domain_prefix: str,
+        kubernetes_provider: Provider,
+    ):
+        # We need the server IP to construct the full domain, or just accept that the user knows the domain.
+        # Since we don't have the IP here easily without adding args, we will use a wildcard/regex match
+        # or hardcode the nip.io suffix if we want to be precise.
+        # Given the user request: pg-write.192.168.2.3.nip.io
+        # We can use HostSNI(`pg-write.192.168.2.3.nip.io`) OR simpler HostSNI(`*`) if port dedicated, BUT
+        # we are sharing port 5432 for both read and write, so we MUST use SNI.
+        # Let's use HostSNIRegexp to be safe with the IP part.
+
+        # Regex to match: pg-write.<anything>
+        match_rule = f"HostSNIRegexp(`{domain_prefix}.+`)"
+
+        return k8s.apiextensions.CustomResource(
+            name,
+            api_version="traefik.io/v1alpha1",
+            kind="IngressRouteTCP",
+            metadata={"name": name, "namespace": namespace},
+            spec={
+                "entryPoints": ["postgresql"],
+                "routes": [
+                    {
+                        "match": match_rule,
+                        "services": [{"name": service_name, "port": 5432}],
+                    }
+                ],
+                "tls": {
+                    "passthrough": True
                 }
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
