@@ -110,7 +110,9 @@ class Rke2Cluster(pulumi.ComponentResource):
         )
 
     def _retrieve_kubeconfig(self, resource_name: str) -> None:
-        ).stdout
+        needs_sudo = self.use_local or (self.ssh_user and self.ssh_user != "root")
+        sudo_prefix = "sudo " if needs_sudo else ""
+        create_cmd = f"{sudo_prefix}cat /etc/rancher/rke2/rke2.yaml"
 
         # Verify API is actually ready
         # This prevents "cluster unreachable" errors in downstream providers
