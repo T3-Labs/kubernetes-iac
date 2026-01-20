@@ -19,6 +19,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         replicas: int = 2,
         max_client_conn: int = 5000,
         default_pool_size: int = 30,
+        base_domain: str = "127.0.0.1.nip.io",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -82,7 +83,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             name=f"{resource_name}-rw-ingress",
             service_name=f"{resource_name}-rw-svc",
             namespace=cluster_namespace,
-            domain_prefix="pg-write",
+            domain=f"pg-rw.{base_domain}",
             kubernetes_provider=kubernetes_provider
         )
 
@@ -90,7 +91,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             name=f"{resource_name}-ro-ingress",
             service_name=f"{resource_name}-ro-svc",
             namespace=cluster_namespace,
-            domain_prefix="pg-read",
+            domain=f"pg-ro.{base_domain}",
             kubernetes_provider=kubernetes_provider
         )
 
@@ -176,19 +177,11 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         name: str,
         service_name: str,
         namespace: str,
-        domain_prefix: str,
+        domain: str,
         kubernetes_provider: Provider,
     ):
-        # We need the server IP to construct the full domain, or just accept that the user knows the domain.
-        # Since we don't have the IP here easily without adding args, we will use a wildcard/regex match
-        # or hardcode the nip.io suffix if we want to be precise.
-        # Given the user request: pg-write.192.168.2.3.nip.io
-        # We can use HostSNI(`pg-write.192.168.2.3.nip.io`) OR simpler HostSNI(`*`) if port dedicated, BUT
-        # we are sharing port 5432 for both read and write, so we MUST use SNI.
-        # Let's use HostSNIRegexp to be safe with the IP part.
-
-        # Regex to match: pg-write.<anything>
-        match_rule = f"HostSNIRegexp(`{domain_prefix}.+`)"
+        # Using HostSNI for exact domain match. Requires TLS (Passthrough).
+        match_rule = f"HostSNI(`{domain}`)"
 
         return k8s.apiextensions.CustomResource(
             name,
