@@ -70,7 +70,8 @@ metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE
 letsencrypt_env = (config.get("letsencrypt_env") or os.getenv("LETSENCRYPT_ENV") or "production").lower()
 
 cnpg_namespace = config.get("cnpg_namespace") or os.getenv("CNPG_NAMESPACE") or "cnpg-database"
-cnpg_storage_class = config.get("cnpg_storage_class") or os.getenv("CNPG_STORAGE_CLASS") or "ceph-rbd"
+# Default to "local-path" (RKE2 standard) instead of "ceph-rbd" unless explicitly configured
+cnpg_storage_class = config.get("cnpg_storage_class") or os.getenv("CNPG_STORAGE_CLASS") or "local-path"
 cnpg_volume_size = config.get("cnpg_volume_size") or os.getenv("CNPG_VOLUME_SIZE") or "20Gi"
 cnpg_instances = _get_int(config.get("cnpg_instances") or os.getenv("CNPG_INSTANCES") or "2", 2)
 cnpg_pg_version = config.get("cnpg_pg_version") or os.getenv("CNPG_PG_VERSION") or "16"

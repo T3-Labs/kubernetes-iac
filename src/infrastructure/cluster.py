@@ -116,9 +116,9 @@ class Rke2Cluster(pulumi.ComponentResource):
 
         # Verify API is actually ready
         # This prevents "cluster unreachable" errors in downstream providers
+        # We pass --kubeconfig explicitly because sudo might not preserve the KUBECONFIG env var
         api_check_cmd = (
-            f"export KUBECONFIG=/etc/rancher/rke2/rke2.yaml && "
-            f"timeout 300s bash -c 'until {sudo_prefix}/var/lib/rancher/rke2/bin/kubectl get nodes; do sleep 5; done'"
+            f"timeout 300s bash -c 'until {sudo_prefix}/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes; do sleep 5; done'"
         )
         
         self.api_ready = self._run_command(
