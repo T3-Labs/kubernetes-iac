@@ -23,6 +23,9 @@ class OtelCollectorService(pulumi.ComponentResource):
         # Default configuration: OTLP Receiver -> Batch -> Exporters (Tempo, Prometheus)
         default_values = {
             "mode": "deployment", # Simple gateway mode
+            "image": {
+                "repository": "otel/opentelemetry-collector-contrib"
+            },
             "config": {
                 "receivers": {
                     "otlp": {
