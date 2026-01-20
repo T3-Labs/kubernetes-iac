@@ -53,7 +53,7 @@ class RabbitMQService(pulumi.ComponentResource):
                 "hostname": domain,
                 "path": "/",
                 "pathType": "Prefix",
-                "ingressClassName": "traefik",
+                "ingressClassName": "traefik-ingress-release",
                 "servicePort": 15672,
                 "tls": [
                     {

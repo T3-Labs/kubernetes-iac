@@ -43,10 +43,9 @@ class MonitoringService(pulumi.ComponentResource):
                 "adminPassword": grafana_admin_password,
                 "ingress": {
                     "enabled": True,
-                    "ingressClassName": "traefik",
+                    "ingressClassName": "traefik-ingress-release",  # Must match actual IngressClass name
                     "annotations": {
                         "cert-manager.io/cluster-issuer": issuer_name,
-                        "kubernetes.io/ingress.class": "traefik",
                         "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
                         "traefik.ingress.kubernetes.io/router.tls": "true"
                     },

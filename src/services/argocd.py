@@ -59,7 +59,7 @@ class ArgoCDService(pulumi.ComponentResource):
                 ],
                 "ingress": {
                     "enabled": True,
-                    "ingressClassName": "traefik",
+                    "ingressClassName": "traefik-ingress-release",
                     "annotations": {
                         "cert-manager.io/cluster-issuer": issuer_name,
                         "kubernetes.io/ingress.class": "traefik",
