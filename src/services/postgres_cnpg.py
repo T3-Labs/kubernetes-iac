@@ -94,7 +94,6 @@ class CnpgCluster(pulumi.ComponentResource):
             "statement_timeout": "30s",
             "log_autovacuum_min_duration": "1s",
             "log_checkpoints": "on",
-            "shared_preload_libraries": "timescaledb,pg_cron,pgaudit,pg_stat_statements,pgvector,hstore",
             "cron.database_name": database_name,
         }
 
@@ -108,7 +107,7 @@ class CnpgCluster(pulumi.ComponentResource):
             },
             spec={
                 "instances": instances,
-                "imageName": f"docker.io/timescale/timescaledb-ha:pg{postgres_version}",
+                "imageName": f"ghcr.io/cloudnative-pg/postgresql:{postgres_version}",
                 "primaryUpdateStrategy": "unsupervised",
                 "superuserSecret": {"name": superuser_secret.metadata.name},
                 "bootstrap": {
