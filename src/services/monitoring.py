@@ -1,0 +1,138 @@
+import pulumi
+from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
+from pulumi_kubernetes import Provider
+from typing import Optional, Dict, Any
+
+
+class MonitoringService(pulumi.ComponentResource):
+    """
+    Deploys kube-prometheus-stack (Prometheus + Grafana + AlertManager).
+    """
+
+    def __init__(
+        self,
+        resource_name: str,
+        kubernetes_provider: Provider,
+        namespace: str = "monitoring",
+        domain: str = "grafana.localhost",
+        issuer_name: str = "letsencrypt-production",
+        tempo_url: Optional[str] = None,
+        loki_url: Optional[str] = None,
+        custom_values: Optional[Dict[str, Any]] = None,
+        opts: Optional[pulumi.ResourceOptions] = None
+    ) -> None:
+        """
+        Initializes Monitoring stack.
+
+        Args:
+            resource_name: The unique name for this resource.
+            kubernetes_provider: The Pulumi Kubernetes provider instance.
+            namespace: Kubernetes namespace.
+            domain: Domain name for Grafana Ingress.
+            issuer_name: ClusterIssuer name for TLS.
+            tempo_url: Optional URL for Tempo Datasource (e.g. http://tempo:3100).
+            custom_values: Custom Helm values override.
+            opts: Additional Pulumi resource options.
+        """
+        super().__init__('custom:services:MonitoringService', resource_name, None, opts)
+
+        grafana_admin_password = "adminpassword"  # Can be parameterized
+
+        default_values = {
+            "grafana": {
+                "adminPassword": grafana_admin_password,
+                "ingress": {
+                    "enabled": True,
+                    "ingressClassName": "traefik",
+                    "annotations": {
+                        "cert-manager.io/cluster-issuer": issuer_name,
+                        "kubernetes.io/ingress.class": "traefik",
+                        "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
+                        "traefik.ingress.kubernetes.io/router.tls": "true"
+                    },
+                    "hosts": [domain],
+                    "path": "/",
+                    "tls": [
+                        {
+                            "secretName": "grafana-tls",
+                            "hosts": [domain]
+                        }
+                    ]
+                },
+                "persistence": {
+                    "enabled": False  # Ephemeral for simplicity/speed
+                }
+            },
+            "prometheus": {
+                "prometheusSpec": {
+                    "serviceMonitorSelectorNilUsesHelmValues": False,
+                    "serviceMonitorSelector": {},  # Select all ServiceMonitors
+                    "podMonitorSelectorNilUsesHelmValues": False,
+                    "podMonitorSelector": {},     # Select all PodMonitors
+                    "retention": "5d"
+                }
+            },
+            "alertmanager": {
+                "enabled": False # Disable AlertManager for lighter install unless requested
+            }
+        }
+
+        if tempo_url:
+            default_values["grafana"]["additionalDataSources"] = [
+                {
+                    "name": "Tempo",
+                    "type": "tempo",
+                    "uid": "tempo",
+                    "url": tempo_url,
+                    "access": "proxy",
+                    "isDefault": False
+                }
+            ]
+
+        if loki_url:
+            loki_ds = {
+                "name": "Loki",
+                "type": "loki",
+                "uid": "loki",
+                "url": loki_url,
+                "access": "proxy",
+                "isDefault": False
+            }
+            if "additionalDataSources" in default_values["grafana"]:
+                default_values["grafana"]["additionalDataSources"].append(loki_ds)
+            else:
+                default_values["grafana"]["additionalDataSources"] = [loki_ds]
+
+        if custom_values:
+            self._deep_update(default_values, custom_values)
+
+        self.release = Release(
+            f"{resource_name}-release",
+            args=ReleaseArgs(
+                name="kube-prometheus-stack", # Stable release name
+                chart="kube-prometheus-stack",
+                repository_opts=RepositoryOptsArgs(
+                    repo="https://prometheus-community.github.io/helm-charts"
+                ),
+                namespace=namespace,
+                create_namespace=True,
+                values=default_values,
+                timeout=1800,
+            ),
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        self.url = pulumi.Output.from_input(domain).apply(lambda d: f"https://{d}")
+        
+        self.register_outputs({
+            "url": self.url,
+            "admin_password": grafana_admin_password
+        })
+
+    def _deep_update(self, base_dict: Dict, update_dict: Dict) -> Dict:
+        for key, value in update_dict.items():
+            if isinstance(value, dict) and key in base_dict and isinstance(base_dict[key], dict):
+                self._deep_update(base_dict[key], value)
+            else:
+                base_dict[key] = value
+        return base_dict

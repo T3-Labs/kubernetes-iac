@@ -14,6 +14,11 @@ from src.services.cnpg_operator import CnpgOperator
 from src.services.postgres_cnpg import CnpgCluster
 from src.services.pgbouncer_cnpg import CnpgPgbouncer
 from src.services.hpa_pgbouncer import CnpgPgbouncerHpa
+from src.services.monitoring import MonitoringService
+from src.services.tempo import TempoService
+from src.services.otel_collector import OtelCollectorService
+from src.services.loki import LokiService
+from src.services.promtail import PromtailService
 
 config = pulumi.Config()
 
@@ -186,6 +191,56 @@ if install_mode == "ssh":
     # Check depends on operator, and cluster depends on check
     cnpg_dependency = [cnpg_ready_check]
 
+    cnpg_dependency = [cnpg_ready_check]
+
+# 2.4 Monitoring & Observability (Prometheus + Grafana + Tempo + OTel)
+
+# Tempo (Traces)
+tempo = TempoService(
+    resource_name="tempo",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace, # Reuse namespace or use 'monitoring'
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+# OTel Collector (Receiver)
+otel_collector = OtelCollectorService(
+    resource_name="otel-collector",
+    kubernetes_provider=kubernetes_provider,
+    tempo_endpoint="tempo:4317", # Internal service name of Tempo
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=[tempo])
+)
+
+# Loki (Logs)
+loki = LokiService(
+    resource_name="loki",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+# Promtail (Log Collector)
+promtail = PromtailService(
+    resource_name="promtail",
+    kubernetes_provider=kubernetes_provider,
+    loki_endpoint=loki.service_url,
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=[loki])
+)
+
+# Grafana + Prometheus
+monitoring_domain = f"grafana.{server_ip}.nip.io"
+monitoring = MonitoringService(
+    resource_name="monitoring-stack",
+    kubernetes_provider=kubernetes_provider,
+    domain=monitoring_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    tempo_url=tempo.service_url, # Inject Tempo DataSource
+    loki_url=loki.service_url,   # Inject Loki DataSource
+    opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
+)
+
 cnpg_cluster = CnpgCluster(
     resource_name="cnpg-cluster",
     kubernetes_provider=kubernetes_provider,
@@ -271,6 +326,10 @@ pulumi.export("redis_local_access", f"{server_ip}:30379")
 
 pulumi.export("rabbitmq_management_url", rabbitmq.url)
 pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
+
+pulumi.export("grafana_url", monitoring.url)
+pulumi.export("grafana_admin_password", "adminpassword")
+pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
 
 cnpg_rw_host = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
 cnpg_ro_host = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
