@@ -273,6 +273,7 @@ pgbouncer_poolers = CnpgPgbouncer(
     replicas=cnpg_pooler_replicas,
     max_client_conn=cnpg_pooler_max_conn,
     default_pool_size=cnpg_pooler_default_size,
+    base_domain=f"{server_ip}.nip.io",
     opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
 )
 
@@ -332,16 +333,20 @@ pulumi.export("grafana_url", monitoring.url)
 pulumi.export("grafana_admin_password", "adminpassword")
 pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
 
-cnpg_rw_host = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
-cnpg_ro_host = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
-pgb_rw_host = pulumi.Output.concat(pgbouncer_poolers.rw_service, ".", cnpg_namespace, ".svc.cluster.local")
-pgb_ro_host = pulumi.Output.concat(pgbouncer_poolers.ro_service, ".", cnpg_namespace, ".svc.cluster.local")
+cnpg_rw_host = f"pg-rw.{server_ip}.nip.io"
+cnpg_ro_host = f"pg-ro.{server_ip}.nip.io"
+pgb_rw_host = f"pg-rw.{server_ip}.nip.io"
+pgb_ro_host = f"pg-ro.{server_ip}.nip.io"
 
-pulumi.export("cnpg_rw_service", cnpg_rw_host)
-pulumi.export("cnpg_ro_service", cnpg_ro_host)
+# Internal services
+cnpg_rw_svc = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
+cnpg_ro_svc = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
+
+pulumi.export("cnpg_rw_service", cnpg_rw_svc)
+pulumi.export("cnpg_ro_service", cnpg_ro_svc)
 pulumi.export("pgbouncer_rw_service", pgb_rw_host)
 pulumi.export("pgbouncer_ro_service", pgb_ro_host)
-pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_host}:5432/{cnpg_db_name}")
-pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_host}:5432/{cnpg_db_name}")
-pulumi.export("pgbouncer_rw_connection_string", pgb_rw_host.apply(lambda host: f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{host}:5432/{cnpg_db_name}"))
-pulumi.export("pgbouncer_ro_connection_string", pgb_ro_host.apply(lambda host: f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{host}:5432/{cnpg_db_name}"))
+pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_svc}:5432/{cnpg_db_name}")
+pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_svc}:5432/{cnpg_db_name}")
+pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_rw_host}:5432/{cnpg_db_name}?sslmode=require")
+pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_ro_host}:5432/{cnpg_db_name}?sslmode=require")

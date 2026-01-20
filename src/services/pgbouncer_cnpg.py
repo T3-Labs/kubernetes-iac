@@ -81,7 +81,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
 
         self._create_ingress_route_tcp(
             name=f"{resource_name}-rw-ingress",
-            service_name=f"{resource_name}-rw-svc",
+            service_name=f"{resource_name}-rw",
             namespace=cluster_namespace,
             domain=f"pg-rw.{base_domain}",
             kubernetes_provider=kubernetes_provider
@@ -89,7 +89,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
 
         self._create_ingress_route_tcp(
             name=f"{resource_name}-ro-ingress",
-            service_name=f"{resource_name}-ro-svc",
+            service_name=f"{resource_name}-ro",
             namespace=cluster_namespace,
             domain=f"pg-ro.{base_domain}",
             kubernetes_provider=kubernetes_provider
@@ -99,8 +99,8 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         self.ro_name = ro_pooler.metadata["name"]
         self.namespace = cluster_namespace
 
-        self.rw_service = self.rw_name.apply(lambda n: f"{n}-svc")
-        self.ro_service = self.ro_name.apply(lambda n: f"{n}-svc")
+        self.rw_service = self.rw_name
+        self.ro_service = self.ro_name
 
         self.register_outputs({
             "rw_pooler": self.rw_name,
