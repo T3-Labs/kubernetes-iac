@@ -80,11 +80,31 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             kubernetes_provider=kubernetes_provider
         )
 
+        # NodePort services for direct external access (bypasses Traefik, uses TLS)
+        # DataGrip can connect with sslmode=require and accept self-signed certs
+        rw_nodeport = self._create_nodeport_service(
+            name=f"{resource_name}-rw-nodeport",
+            target_pooler_name=f"{resource_name}-rw",
+            namespace=cluster_namespace,
+            node_port=30432,
+            kubernetes_provider=kubernetes_provider
+        )
+
+        ro_nodeport = self._create_nodeport_service(
+            name=f"{resource_name}-ro-nodeport",
+            target_pooler_name=f"{resource_name}-ro",
+            namespace=cluster_namespace,
+            node_port=30433,
+            kubernetes_provider=kubernetes_provider
+        )
+
         self.rw_name = rw_pooler.metadata["name"]
         self.ro_name = ro_pooler.metadata["name"]
         self.namespace = cluster_namespace
         self.rw_domain = f"pg-rw.{base_domain}"
         self.ro_domain = f"pg-ro.{base_domain}"
+        self.rw_nodeport = 30432
+        self.ro_nodeport = 30433
 
         self.register_outputs({
             "rw_pooler": self.rw_name,
@@ -92,6 +112,8 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             "namespace": self.namespace,
             "rw_domain": self.rw_domain,
             "ro_domain": self.ro_domain,
+            "rw_nodeport": self.rw_nodeport,
+            "ro_nodeport": self.ro_nodeport,
         })
 
     def _pooler(
