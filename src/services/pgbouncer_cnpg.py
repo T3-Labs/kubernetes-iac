@@ -109,6 +109,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         parameters = {
             "max_client_conn": str(max_client_conn),
             "default_pool_size": str(default_pool_size),
+            "client_tls_sslmode": "disable",  # Allow non-TLS client connections
         }
 
         return k8s.apiextensions.CustomResource(
