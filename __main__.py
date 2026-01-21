@@ -350,3 +350,9 @@ pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_
 pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_rw_host}:{pgbouncer_port}/{cnpg_db_name}?sslmode=require")
 pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_ro_host}:{pgbouncer_port}/{cnpg_db_name}?sslmode=require")
 
+# Direct NodePort access (bypasses Traefik, uses TLS with CNPG certs)
+pulumi.export("pgbouncer_rw_nodeport", f"{server_ip}:30432")
+pulumi.export("pgbouncer_ro_nodeport", f"{server_ip}:30433")
+pulumi.export("pgbouncer_rw_nodeport_connection", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30432/{cnpg_db_name}?sslmode=require")
+pulumi.export("pgbouncer_ro_nodeport_connection", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30433/{cnpg_db_name}?sslmode=require")
+
