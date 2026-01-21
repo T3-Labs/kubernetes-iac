@@ -6,7 +6,7 @@ from typing import Optional
 
 class CnpgPgbouncer(pulumi.ComponentResource):
     """
-    Creates CNPG Poolers for RW and RO access with IngressRouteTCP for external access.
+    Creates CNPG Poolers for RW and RO access with NodePort for external access.
     """
 
     def __init__(
@@ -20,10 +20,12 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         max_client_conn: int = 5000,
         default_pool_size: int = 30,
         base_domain: str = "127.0.0.1.nip.io",
+        rw_node_port: int = 30432,
+        ro_node_port: int = 30433,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
-        Deploys PgBouncer poolers with Traefik IngressRouteTCP exposure.
+        Deploys PgBouncer poolers with NodePort for external access.
 
         Args:
             resource_name: Unique resource name.
@@ -34,7 +36,9 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             replicas: Number of pooler replicas per role.
             max_client_conn: PgBouncer max_client_conn.
             default_pool_size: PgBouncer default_pool_size.
-            base_domain: Base domain for external access (e.g., "192.168.2.3.nip.io").
+            base_domain: Base domain for external access.
+            rw_node_port: NodePort for RW pooler (default: 30432).
+            ro_node_port: NodePort for RO pooler (default: 30433).
             opts: Pulumi resource options.
         """
         super().__init__('custom:services:CnpgPgbouncer', resource_name, None, opts)
@@ -49,6 +53,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             replicas=replicas,
             max_client_conn=max_client_conn,
             default_pool_size=default_pool_size,
+            node_port=rw_node_port,
         )
 
         ro_pooler = self._pooler(
@@ -61,41 +66,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             replicas=replicas,
             max_client_conn=max_client_conn,
             default_pool_size=default_pool_size,
-        )
-
-        # IngressRouteTCP for external access via Traefik
-        self._create_ingress_route_tcp(
-            name=f"{resource_name}-rw-ingress",
-            service_name=f"{resource_name}-rw",
-            namespace=cluster_namespace,
-            domain=f"pg-rw.{base_domain}",
-            kubernetes_provider=kubernetes_provider
-        )
-
-        self._create_ingress_route_tcp(
-            name=f"{resource_name}-ro-ingress",
-            service_name=f"{resource_name}-ro",
-            namespace=cluster_namespace,
-            domain=f"pg-ro.{base_domain}",
-            kubernetes_provider=kubernetes_provider
-        )
-
-        # NodePort services for direct external access (bypasses Traefik, uses TLS)
-        # DataGrip can connect with sslmode=require and accept self-signed certs
-        rw_nodeport = self._create_nodeport_service(
-            name=f"{resource_name}-rw-nodeport",
-            target_pooler_name=f"{resource_name}-rw",
-            namespace=cluster_namespace,
-            node_port=30432,
-            kubernetes_provider=kubernetes_provider
-        )
-
-        ro_nodeport = self._create_nodeport_service(
-            name=f"{resource_name}-ro-nodeport",
-            target_pooler_name=f"{resource_name}-ro",
-            namespace=cluster_namespace,
-            node_port=30433,
-            kubernetes_provider=kubernetes_provider
+            node_port=ro_node_port,
         )
 
         self.rw_name = rw_pooler.metadata["name"]
@@ -103,8 +74,8 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         self.namespace = cluster_namespace
         self.rw_domain = f"pg-rw.{base_domain}"
         self.ro_domain = f"pg-ro.{base_domain}"
-        self.rw_nodeport = 30432
-        self.ro_nodeport = 30433
+        self.rw_nodeport = rw_node_port
+        self.ro_nodeport = ro_node_port
 
         self.register_outputs({
             "rw_pooler": self.rw_name,
@@ -127,6 +98,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         replicas: int,
         max_client_conn: int,
         default_pool_size: int,
+        node_port: int,
     ) -> k8s.apiextensions.CustomResource:
         parameters = {
             "max_client_conn": str(max_client_conn),
@@ -148,9 +120,15 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                 },
                 "serviceTemplate": {
                     "spec": {
-                        "type": "ClusterIP",
+                        "type": "NodePort",
                         "ports": [
-                            {"name": "pgbouncer", "port": 5432}
+                            {
+                                "name": "pgbouncer",
+                                "port": 5432,
+                                "targetPort": 5432,
+                                "nodePort": node_port,
+                                "protocol": "TCP",
+                            }
                         ]
                     }
                 },
@@ -169,64 +147,5 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                     }
                 }
             },
-            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
-        )
-
-    def _create_ingress_route_tcp(
-        self,
-        name: str,
-        service_name: str,
-        namespace: str,
-        domain: str,
-        kubernetes_provider: Provider,
-    ):
-        match_rule = "HostSNI(`*`)"  # Wildcard - no SNI without TLS
-
-        return k8s.apiextensions.CustomResource(
-            name,
-            api_version="traefik.io/v1alpha1",
-            kind="IngressRouteTCP",
-            metadata={"name": name, "namespace": namespace},
-            spec={
-                "entryPoints": ["postgresql"],
-                "routes": [
-                    {
-                        "match": match_rule,
-                        "services": [{"name": service_name, "port": 5432}],
-                    }
-                ],
-                # TLS disabled for development - plain TCP connection
-            },
-            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
-        )
-
-    def _create_nodeport_service(
-        self,
-        name: str,
-        target_pooler_name: str,
-        namespace: str,
-        node_port: int,
-        kubernetes_provider: Provider,
-    ):
-        """Create a NodePort service for direct external access to PgBouncer."""
-        return k8s.core.v1.Service(
-            name,
-            metadata=k8s.meta.v1.ObjectMetaArgs(
-                name=name,
-                namespace=namespace,
-            ),
-            spec=k8s.core.v1.ServiceSpecArgs(
-                type="NodePort",
-                selector={"app": target_pooler_name},
-                ports=[
-                    k8s.core.v1.ServicePortArgs(
-                        name="pgbouncer",
-                        port=5432,
-                        target_port=5432,
-                        node_port=node_port,
-                        protocol="TCP",
-                    )
-                ],
-            ),
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
