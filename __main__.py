@@ -186,7 +186,7 @@ if install_mode == "ssh":
             user=ssh_user,
             private_key=ssh_private_key,
         ),
-        create="sudo /bin/bash -c 'until /var/lib/rancher/rke2/bin/kubectl get ns cnpg-system --kubeconfig /etc/rancher/rke2/rke2.yaml; do sleep 5; done; /var/lib/rancher/rke2/bin/kubectl rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig /etc/rancher/rke2/rke2.yaml && sleep 10'",
+        create="sudo /bin/bash -c 'KUBECONFIG=/etc/rancher/rke2/rke2.yaml; KUBECTL=/var/lib/rancher/rke2/bin/kubectl; until $KUBECTL get ns cnpg-system --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-system namespace...\"; sleep 5; done; until $KUBECTL get deployment -n cnpg-system cnpg-controller-manager --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-controller-manager deployment...\"; sleep 5; done; $KUBECTL rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig $KUBECONFIG && sleep 10'",
         opts=pulumi.ResourceOptions(depends_on=[cnpg_operator.manifest], parent=cnpg_operator)
     )
     # Check depends on operator, and cluster depends on check
