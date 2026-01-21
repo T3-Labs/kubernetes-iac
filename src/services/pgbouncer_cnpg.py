@@ -189,7 +189,15 @@ ignore_startup_parameters = extra_float_digits,geqo
                                 env=[
                                     k8s.core.v1.EnvVarArgs(
                                         name="AUTH_TYPE",
-                                        value="md5",
+                                        value="scram-sha-256",
+                                    ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="SERVER_TLS_SSLMODE",
+                                        value="require",
+                                    ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="CLIENT_TLS_SSLMODE",
+                                        value="disable",
                                     ),
                                     k8s.core.v1.EnvVarArgs(
                                         name="DB_HOST",
