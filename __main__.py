@@ -263,19 +263,19 @@ data_layer_ready = [redis, rabbitmq, cnpg_cluster]
 # --- LEVEL 3: Application Layer (Depends on Data/System) ---
 # Applications that consume data services
 
-# 3.1 PgBouncer config (exposed via Traefik IngressRouteTCP on port 35432)
-pgbouncer_port = 35432
-
+# 3.1 PgBouncer config (standalone PgBouncer with NodePort access)
 pgbouncer_poolers = CnpgPgbouncer(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
     cluster_namespace=cnpg_namespace,
     cluster_name=cnpg_cluster.cluster_name,
     app_secret_name=cnpg_cluster.app_secret_name,
+    database_name=cnpg_db_name,
     replicas=cnpg_pooler_replicas,
     max_client_conn=cnpg_pooler_max_conn,
     default_pool_size=cnpg_pooler_default_size,
-    base_domain=f"{server_ip}.nip.io",
+    rw_node_port=30442,
+    ro_node_port=30443,
     opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
 )
 
@@ -336,23 +336,16 @@ pulumi.export("grafana_admin_password", "adminpassword")
 pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
 
 # PostgreSQL connection info
-pgb_rw_host = f"pg-rw.{server_ip}.nip.io"
-pgb_ro_host = f"pg-ro.{server_ip}.nip.io"
 cnpg_rw_svc = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
 cnpg_ro_svc = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
 
 pulumi.export("cnpg_rw_service", cnpg_rw_svc)
 pulumi.export("cnpg_ro_service", cnpg_ro_svc)
-pulumi.export("pgbouncer_rw_host", f"{pgb_rw_host}:{pgbouncer_port}")
-pulumi.export("pgbouncer_ro_host", f"{pgb_ro_host}:{pgbouncer_port}")
 pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_svc}:5432/{cnpg_db_name}")
 pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_svc}:5432/{cnpg_db_name}")
-pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_rw_host}:{pgbouncer_port}/{cnpg_db_name}")
-pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{pgb_ro_host}:{pgbouncer_port}/{cnpg_db_name}")
 
-# Direct NodePort access (bypasses Traefik, uses TLS with CNPG certs)
-pulumi.export("pgbouncer_rw_nodeport", f"{server_ip}:30432")
-pulumi.export("pgbouncer_ro_nodeport", f"{server_ip}:30433")
-pulumi.export("pgbouncer_rw_nodeport_connection", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30432/{cnpg_db_name}")
-pulumi.export("pgbouncer_ro_nodeport_connection", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30433/{cnpg_db_name}")
-
+# External access via PgBouncer NodePort (no TLS required for dev)
+pulumi.export("pgbouncer_rw_nodeport", f"{server_ip}:30442")
+pulumi.export("pgbouncer_ro_nodeport", f"{server_ip}:30443")
+pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30442/{cnpg_db_name}")
+pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30443/{cnpg_db_name}")
