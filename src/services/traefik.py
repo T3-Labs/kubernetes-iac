@@ -67,15 +67,15 @@ class TraefikIngress(pulumi.ComponentResource):
                     "tls": {"enabled": True}
                 },
                 "metrics": {
-                    "port": 9100,
+                    "port": 9101,
                     "expose": {"default": False},
-                    "exposedPort": 9100,
+                    "exposedPort": 9101,
                     "protocol": "TCP"
                 },
                 "postgresql": {
-                    "port": 5433,
+                    "port": 35432,
                     "expose": {"default": True},
-                    "exposedPort": 5433,
+                    "exposedPort": 35432,
                     "protocol": "TCP"
                 }
             },
@@ -120,7 +120,7 @@ class TraefikIngress(pulumi.ComponentResource):
         if use_host_network:
             default_values["ports"]["web"]["hostPort"] = 80
             default_values["ports"]["websecure"]["hostPort"] = 443
-            default_values["ports"]["postgresql"]["hostPort"] = 5433
+            default_values["ports"]["postgresql"]["hostPort"] = 35432
 
 
         if custom_values:

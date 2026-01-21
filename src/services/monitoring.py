@@ -52,6 +52,49 @@ class MonitoringService(pulumi.ComponentResource):
                 },
                 "persistence": {
                     "enabled": False  # Ephemeral for simplicity/speed
+                },
+                "sidecar": {
+                    "dashboards": {
+                        "enabled": True,
+                        "searchNamespace": "ALL"
+                    }
+                },
+                "dashboardProviders": {
+                    "dashboardproviders.yaml": {
+                        "apiVersion": 1,
+                        "providers": [
+                            {
+                                "name": "grafana-dashboards",
+                                "orgId": 1,
+                                "folder": "PostgreSQL",
+                                "type": "file",
+                                "disableDeletion": False,
+                                "editable": True,
+                                "options": {
+                                    "path": "/var/lib/grafana/dashboards/grafana-dashboards"
+                                }
+                            }
+                        ]
+                    }
+                },
+                "dashboards": {
+                    "grafana-dashboards": {
+                        "cloudnativepg": {
+                            "gnetId": 20417,
+                            "revision": 3,
+                            "datasource": "Prometheus"
+                        },
+                        "postgresql-database": {
+                            "gnetId": 9628,
+                            "revision": 7,
+                            "datasource": "Prometheus"
+                        },
+                        "pgbouncer": {
+                            "gnetId": 12857,
+                            "revision": 1,
+                            "datasource": "Prometheus"
+                        }
+                    }
                 }
             },
             "prometheus": {

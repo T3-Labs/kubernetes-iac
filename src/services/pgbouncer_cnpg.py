@@ -6,7 +6,7 @@ from typing import Optional
 
 class CnpgPgbouncer(pulumi.ComponentResource):
     """
-    Creates CNPG Poolers for RW and RO access with dedicated services.
+    Creates CNPG Poolers for RW and RO access with IngressRouteTCP for external access.
     """
 
     def __init__(
@@ -23,7 +23,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
-        Deploys PgBouncer poolers for read/write.
+        Deploys PgBouncer poolers with Traefik IngressRouteTCP exposure.
 
         Args:
             resource_name: Unique resource name.
@@ -34,6 +34,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             replicas: Number of pooler replicas per role.
             max_client_conn: PgBouncer max_client_conn.
             default_pool_size: PgBouncer default_pool_size.
+            base_domain: Base domain for external access (e.g., "192.168.2.3.nip.io").
             opts: Pulumi resource options.
         """
         super().__init__('custom:services:CnpgPgbouncer', resource_name, None, opts)
@@ -62,23 +63,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             default_pool_size=default_pool_size,
         )
 
-        # Create IngressRouteTCP for external access
-        # HostSNI requires TLS to distinguish domains.
-        # Passthrough=True allows the backend (PgBouncer/CNPG) to handle TLS if configured,
-        # or just pass bytes if client sends SSL request.
-        # However, for SNI routing to work at Traefik level, the client MUST send ClientHello with SNI.
-        # Postgres SSLMode=require usually does this.
-
-        # We assume the user config passes a domain base, but here we construct it from the pooler names temporarily
-        # or rely on the user knowing to set up DNS/Hosts for:
-        # pg-write.192.168.2.3.nip.io
-        # pg-read.192.168.2.3.nip.io
-        # To make this dynamic based on the server_ip from main would pass it down,
-        # but for now we hardcode the pattern requested or use a variable if available.
-        # Ideally we should pass 'base_domain' to this component.
-        # As a quick fix, we'll assume a wildcard ingress or similar, but for TCP SNI we need exact match.
-        # I will inject the IngressRouteTCP using a helper method.
-
+        # IngressRouteTCP for external access via Traefik
         self._create_ingress_route_tcp(
             name=f"{resource_name}-rw-ingress",
             service_name=f"{resource_name}-rw",
@@ -98,16 +83,15 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         self.rw_name = rw_pooler.metadata["name"]
         self.ro_name = ro_pooler.metadata["name"]
         self.namespace = cluster_namespace
-
-        self.rw_service = self.rw_name
-        self.ro_service = self.ro_name
+        self.rw_domain = f"pg-rw.{base_domain}"
+        self.ro_domain = f"pg-ro.{base_domain}"
 
         self.register_outputs({
             "rw_pooler": self.rw_name,
             "ro_pooler": self.ro_name,
             "namespace": self.namespace,
-            "rw_service": self.rw_service,
-            "ro_service": self.ro_service,
+            "rw_domain": self.rw_domain,
+            "ro_domain": self.ro_domain,
         })
 
     def _pooler(
@@ -155,14 +139,8 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                             {
                                 "name": "pgbouncer",
                                 "resources": {
-                                    "requests": {
-                                        "cpu": "100m",
-                                        "memory": "256Mi"
-                                    },
-                                    "limits": {
-                                        "cpu": "500m",
-                                        "memory": "512Mi"
-                                    }
+                                    "requests": {"cpu": "100m", "memory": "256Mi"},
+                                    "limits": {"cpu": "500m", "memory": "512Mi"}
                                 }
                             }
                         ]
@@ -180,7 +158,6 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         domain: str,
         kubernetes_provider: Provider,
     ):
-        # Using HostSNI for exact domain match. Requires TLS (Passthrough).
         match_rule = f"HostSNI(`{domain}`)"
 
         return k8s.apiextensions.CustomResource(
@@ -196,9 +173,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                         "services": [{"name": service_name, "port": 5432}],
                     }
                 ],
-                "tls": {
-                    "passthrough": True
-                }
+                "tls": {"passthrough": True}
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
