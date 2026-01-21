@@ -170,7 +170,7 @@ ignore_startup_parameters = extra_float_digits,geqo
                         containers=[
                             k8s.core.v1.ContainerArgs(
                                 name="pgbouncer",
-                                image="bitnami/pgbouncer:latest",
+                                image="edoburu/pgbouncer:latest",
                                 ports=[
                                     k8s.core.v1.ContainerPortArgs(
                                         container_port=5432,
@@ -179,23 +179,19 @@ ignore_startup_parameters = extra_float_digits,geqo
                                 ],
                                 env=[
                                     k8s.core.v1.EnvVarArgs(
-                                        name="PGBOUNCER_AUTH_TYPE",
+                                        name="AUTH_TYPE",
                                         value="md5",
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="POSTGRESQL_HOST",
+                                        name="DB_HOST",
                                         value=target_host,
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="POSTGRESQL_PORT",
+                                        name="DB_PORT",
                                         value="5432",
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="POSTGRESQL_DATABASE",
-                                        value=database_name,
-                                    ),
-                                    k8s.core.v1.EnvVarArgs(
-                                        name="POSTGRESQL_USERNAME",
+                                        name="DB_USER",
                                         value_from=k8s.core.v1.EnvVarSourceArgs(
                                             secret_key_ref=k8s.core.v1.SecretKeySelectorArgs(
                                                 name=app_secret_name,
@@ -204,7 +200,7 @@ ignore_startup_parameters = extra_float_digits,geqo
                                         ),
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="POSTGRESQL_PASSWORD",
+                                        name="DB_PASSWORD",
                                         value_from=k8s.core.v1.EnvVarSourceArgs(
                                             secret_key_ref=k8s.core.v1.SecretKeySelectorArgs(
                                                 name=app_secret_name,
@@ -213,21 +209,18 @@ ignore_startup_parameters = extra_float_digits,geqo
                                         ),
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="PGBOUNCER_POOL_MODE",
+                                        name="POOL_MODE",
                                         value="transaction",
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="PGBOUNCER_MAX_CLIENT_CONN",
+                                        name="MAX_CLIENT_CONN",
                                         value=str(max_client_conn),
                                     ),
                                     k8s.core.v1.EnvVarArgs(
-                                        name="PGBOUNCER_DEFAULT_POOL_SIZE",
+                                        name="DEFAULT_POOL_SIZE",
                                         value=str(default_pool_size),
                                     ),
-                                    k8s.core.v1.EnvVarArgs(
-                                        name="PGBOUNCER_IGNORE_STARTUP_PARAMETERS",
-                                        value="extra_float_digits,geqo",
-                                    ),
+                                    # Edoburu automatically exposes * = host=... if DB_* are set
                                 ],
                                 resources=k8s.core.v1.ResourceRequirementsArgs(
                                     requests={"cpu": "100m", "memory": "128Mi"},
