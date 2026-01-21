@@ -170,7 +170,7 @@ ignore_startup_parameters = extra_float_digits,geqo
                         containers=[
                             k8s.core.v1.ContainerArgs(
                                 name="pgbouncer",
-                                image="bitnami/pgbouncer:1.22.1",
+                                image="bitnami/pgbouncer:latest",
                                 ports=[
                                     k8s.core.v1.ContainerPortArgs(
                                         container_port=5432,
