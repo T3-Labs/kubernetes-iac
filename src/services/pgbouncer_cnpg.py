@@ -158,7 +158,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         domain: str,
         kubernetes_provider: Provider,
     ):
-        match_rule = f"HostSNI(`{domain}`)"
+        match_rule = "HostSNI(`*`)"  # Wildcard - no SNI without TLS
 
         return k8s.apiextensions.CustomResource(
             name,
@@ -173,7 +173,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
                         "services": [{"name": service_name, "port": 5432}],
                     }
                 ],
-                "tls": {"passthrough": True}
+                # TLS disabled for development - plain TCP connection
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
