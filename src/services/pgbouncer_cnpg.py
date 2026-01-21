@@ -45,10 +45,15 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         super().__init__('custom:services:CnpgPgbouncer', resource_name, None, opts)
 
         # RW PgBouncer (connects to primary)
+        # Handle Output for cluster_name correctly using apply or concat
+        rw_host = pulumi.Output.from_input(cluster_name).apply(
+            lambda name: f"{name}-rw.{cluster_namespace}.svc.cluster.local"
+        )
+        
         rw_deployment = self._create_pgbouncer_deployment(
             name="pgb-standalone-rw",
             namespace=cluster_namespace,
-            target_host=f"{cluster_name}-rw.{cluster_namespace}.svc.cluster.local",
+            target_host=rw_host,
             app_secret_name=app_secret_name,
             database_name=database_name,
             replicas=replicas,
@@ -66,10 +71,14 @@ class CnpgPgbouncer(pulumi.ComponentResource):
         )
 
         # RO PgBouncer (connects to replicas)
+        ro_host = pulumi.Output.from_input(cluster_name).apply(
+            lambda name: f"{name}-ro.{cluster_namespace}.svc.cluster.local"
+        )
+
         ro_deployment = self._create_pgbouncer_deployment(
             name="pgb-standalone-ro",
             namespace=cluster_namespace,
-            target_host=f"{cluster_name}-ro.{cluster_namespace}.svc.cluster.local",
+            target_host=ro_host,
             app_secret_name=app_secret_name,
             database_name=database_name,
             replicas=replicas,
