@@ -14,7 +14,7 @@ class CnpgCluster(pulumi.ComponentResource):
         resource_name: str,
         kubernetes_provider: Provider,
         namespace: str = "cnpg-database",
-        storage_class: str = "ceph-rbd",
+        storage_class: str = "local-path",
         volume_size: str = "20Gi",
         instances: int = 2,
         postgres_version: str = "16",
@@ -94,7 +94,7 @@ class CnpgCluster(pulumi.ComponentResource):
             "statement_timeout": "30s",
             "log_autovacuum_min_duration": "1s",
             "log_checkpoints": "on",
-            "cron.database_name": database_name,
+            # "cron.database_name": database_name, # Removed as pg_cron is not standard
         }
 
         cluster = k8s.apiextensions.CustomResource(
@@ -116,14 +116,11 @@ class CnpgCluster(pulumi.ComponentResource):
                         "owner": app_username,
                         "secret": {"name": app_secret.metadata.name},
                         "postInitTemplateSQL": [
-                            "CREATE EXTENSION IF NOT EXISTS \"postgis\";",
-                            "CREATE EXTENSION IF NOT EXISTS \"pgcrypto\";",
-                            "CREATE EXTENSION IF NOT EXISTS \"pg_cron\";",
-                            "CREATE EXTENSION IF NOT EXISTS \"pgaudit\";",
-                            "CREATE EXTENSION IF NOT EXISTS \"timescaledb\";",
-                            "CREATE EXTENSION IF NOT EXISTS \"vector\";",
+                            # Extensions removed to ensure startup with standard image
                             "CREATE EXTENSION IF NOT EXISTS \"pg_stat_statements\";",
-                            "CREATE EXTENSION IF NOT EXISTS \"hstore\";",
+                            # "CREATE EXTENSION IF NOT EXISTS \"postgis\";",
+                            # "CREATE EXTENSION IF NOT EXISTS \"pgcrypto\";", 
+                            # ... others removed
                         ]
                     }
                 },
