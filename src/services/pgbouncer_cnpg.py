@@ -199,3 +199,34 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
+
+    def _create_nodeport_service(
+        self,
+        name: str,
+        target_pooler_name: str,
+        namespace: str,
+        node_port: int,
+        kubernetes_provider: Provider,
+    ):
+        """Create a NodePort service for direct external access to PgBouncer."""
+        return k8s.core.v1.Service(
+            name,
+            metadata=k8s.meta.v1.ObjectMetaArgs(
+                name=name,
+                namespace=namespace,
+            ),
+            spec=k8s.core.v1.ServiceSpecArgs(
+                type="NodePort",
+                selector={"app": target_pooler_name},
+                ports=[
+                    k8s.core.v1.ServicePortArgs(
+                        name="pgbouncer",
+                        port=5432,
+                        target_port=5432,
+                        node_port=node_port,
+                        protocol="TCP",
+                    )
+                ],
+            ),
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
