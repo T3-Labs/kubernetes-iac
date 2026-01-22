@@ -20,6 +20,9 @@ wheels/
 .installed.cfg
 *.egg
 
+.agent/
+.agent/*
+
 # Virtual Environment
 .venv
 venv/
