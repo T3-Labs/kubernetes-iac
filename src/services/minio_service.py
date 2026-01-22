@@ -98,6 +98,10 @@ class MinioService(pulumi.ComponentResource):
                                         name="MINIO_PROMETHEUS_AUTH_TYPE",
                                         value="public"
                                     ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="MINIO_LOG_FORMAT", # Phase 4: Server Logging
+                                        value="json"
+                                    ),
                                 ],
                                 ports=[
                                     k8s.core.v1.ContainerPortArgs(container_port=9000),
@@ -109,10 +113,16 @@ class MinioService(pulumi.ComponentResource):
                                         mount_path="/data"
                                     )
                                 ],
-                                readiness_probe=k8s.core.v1.ProbeArgs(
+                                readness_probe=k8s.core.v1.ProbeArgs(
                                     http_get=k8s.core.v1.HTTPGetActionArgs(path="/minio/health/live", port=9000),
-                                    initial_delay_seconds=5,
+                                    initial_delay_seconds=15, # Phase 6: Increased for on-prem reliability
                                     period_seconds=10,
+                                    failure_threshold=5,
+                                ),
+                                liveness_probe=k8s.core.v1.ProbeArgs( # Added Liveness Probe
+                                    http_get=k8s.core.v1.HTTPGetActionArgs(path="/minio/health/live", port=9000),
+                                    initial_delay_seconds=30,
+                                    period_seconds=30,
                                 ),
                             )
                         ],
