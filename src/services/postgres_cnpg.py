@@ -85,8 +85,8 @@ class CnpgCluster(pulumi.ComponentResource):
             "autovacuum_vacuum_scale_factor": "0.05",
             "autovacuum_analyze_scale_factor": "0.02",
             "autovacuum_vacuum_cost_limit": "2000",
-            "shared_buffers": "2GB",
-            "effective_cache_size": "6GB",
+            "shared_buffers": "512MB",
+            "effective_cache_size": "1536MB",
             "work_mem": "8MB",
             "maintenance_work_mem": "512MB",
             "max_connections": "200",
@@ -102,12 +102,20 @@ class CnpgCluster(pulumi.ComponentResource):
             api_version="postgresql.cnpg.io/v1",
             kind="Cluster",
             metadata={
-                "name": "pg-cluster",
+                "name": "pg-cluster-primary",
                 "namespace": namespace,
             },
             spec={
                 "instances": instances,
-                "imageName": f"ghcr.io/cloudnative-pg/postgresql:{postgres_version}",
+                "imageName": f"ghcr.io/cloudnative-pg/postgresql:{postgres_version}.1", # Pin to specific minor version
+                "resources": {
+                    "requests": {"memory": "512Mi", "cpu": "500m"},
+                    "limits": {"memory": "2Gi", "cpu": "1"},
+                },
+                "affinity": {
+                    "enablePodAntiAffinity": True, # Spread pods across nodes
+                    "topologyKey": "kubernetes.io/hostname",
+                },
                 "primaryUpdateStrategy": "unsupervised",
                 "superuserSecret": {"name": superuser_secret.metadata.name},
                 "bootstrap": {
@@ -127,6 +135,17 @@ class CnpgCluster(pulumi.ComponentResource):
                 "storage": {
                     "size": volume_size,
                     "storageClass": storage_class,
+                },
+                "backup": {
+                    "barmanObjectStore": {
+                        "destinationPath": "s3://pg-backups/",
+                        "endpointURL": "http://minio:9000",
+                        "s3Credentials": {
+                            "accessKeyId": {"name": "backup-secret", "key": "ACCESS_KEY_ID"},
+                            "secretAccessKey": {"name": "backup-secret", "key": "ACCESS_KEY_SECRET"},
+                        },
+                    },
+                    "retentionPolicy": "30d",
                 },
                 "replicationSlots": {
                     "highAvailability": {"enabled": True},

@@ -14,6 +14,7 @@ from src.services.cnpg_operator import CnpgOperator
 from src.services.postgres_cnpg import CnpgCluster
 from src.services.pgbouncer_cnpg import CnpgPgbouncer
 from src.services.hpa_pgbouncer import CnpgPgbouncerHpa
+from src.services.monitoring_cnpg import CnpgMonitoring
 from src.services.monitoring import MonitoringService
 from src.services.tempo import TempoService
 from src.services.otel_collector import OtelCollectorService
@@ -192,7 +193,14 @@ if install_mode == "ssh":
     # Check depends on operator, and cluster depends on check
     cnpg_dependency = [cnpg_ready_check]
 
-    cnpg_dependency = [cnpg_ready_check]
+
+# 2.3b CNPG Monitoring (Alerts)
+cnpg_monitoring = CnpgMonitoring(
+    resource_name="cnpg-monitoring",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=[cnpg_operator])
+)
 
 # 2.4 Monitoring & Observability (Prometheus + Grafana + Tempo + OTel)
 

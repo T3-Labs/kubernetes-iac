@@ -13,7 +13,7 @@ class CnpgOperator(pulumi.ComponentResource):
         self,
         resource_name: str,
         kubernetes_provider: Provider,
-        version: str = "1.23.0",
+        version: str = "1.28.0",
         namespace: str = "cnpg-system",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
