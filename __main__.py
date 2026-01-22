@@ -195,24 +195,6 @@ if install_mode == "ssh":
     cnpg_dependency = [cnpg_ready_check]
 
 
-# 2.3b MinIO (Backups)
-minio = MinioService(
-    resource_name="minio-backup",
-    kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    secret_name="backup-secret", # Reuses the secret created by CnpgCluster (CAREFUL: Circular dep if CnpgCluster creates it)
-    # Actually, CnpgCluster creates backup-secret. MinIO needs it.
-    # To avoid circular dependency logic in Pulumi, MinIO should ideally rely on a pre-existing secret OR we move secret creation out.
-    # HOWEVER, since CnpgCluster creates the secret inside its component but MinIO is a separate component...
-    # We should instantiate MinIO *after* CNPG Cluster if MinIO reads the secret... 
-    # BUT MinIO is needed for CNPG backup config? 
-    # No, CNPG config just points to URL. It doesn't check connection at apply time, only at runtime.
-    # MinIO POD needs the secret to start.
-    # CNPG CLUSTER creates the secret.
-    # So: CNPG Cluster (creates secret) -> MinIO (mounts secret) -> CNPG Archiver (connects to MinIO).
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster]) 
-)
-
 # 2.3c CNPG Monitoring (Alerts)
 cnpg_monitoring = CnpgMonitoring(
     resource_name="cnpg-monitoring",
@@ -282,6 +264,15 @@ cnpg_cluster = CnpgCluster(
     app_password=cnpg_app_password,
     superuser_password=cnpg_superuser_password,
     opts=pulumi.ResourceOptions(depends_on=cnpg_dependency) # Implicitly depends on system_ready via operator
+)
+
+# 2.3b MinIO (Backups) - Must be after cnpg_cluster because it relies on the secret created there
+minio = MinioService(
+    resource_name="minio-backup",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace,
+    secret_name="backup-secret", 
+    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster]) 
 )
 
 data_layer_ready = [redis, rabbitmq, cnpg_cluster]
