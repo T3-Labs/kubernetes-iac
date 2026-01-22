@@ -113,7 +113,7 @@ class MinioService(pulumi.ComponentResource):
                                         mount_path="/data"
                                     )
                                 ],
-                                readness_probe=k8s.core.v1.ProbeArgs(
+                                readiness_probe=k8s.core.v1.ProbeArgs(
                                     http_get=k8s.core.v1.HTTPGetActionArgs(path="/minio/health/live", port=9000),
                                     initial_delay_seconds=15, # Phase 6: Increased for on-prem reliability
                                     period_seconds=10,
