@@ -200,7 +200,10 @@ class MinioService(pulumi.ComponentResource):
             metadata={
                 "name": "minio",
                 "namespace": namespace,
-                "labels": {"app": "minio"}
+                "labels": {
+                    "app": "minio",
+                    "release": "kube-prometheus-stack"
+                }
             },
             spec={
                 "selector": {
