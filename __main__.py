@@ -267,11 +267,15 @@ cnpg_cluster = CnpgCluster(
 )
 
 # 2.3b MinIO (Backups) - Must be after cnpg_cluster because it relies on the secret created there
+minio_api_domain = f"minio.{server_ip}.nip.io"
+minio_console_domain = f"minio-console.{server_ip}.nip.io"
 minio = MinioService(
     resource_name="minio-backup",
     kubernetes_provider=kubernetes_provider,
     namespace=cnpg_namespace,
     secret_name="backup-secret", 
+    api_domain=minio_api_domain,
+    console_domain=minio_console_domain,
     opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster]) 
 )
 
@@ -351,6 +355,8 @@ pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
 
 pulumi.export("grafana_url", monitoring.url)
 pulumi.export("grafana_admin_password", "adminpassword")
+pulumi.export("minio_api_url", minio.outputs["api_url"])
+pulumi.export("minio_console_url", minio.outputs["console_url"])
 pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
 
 # PostgreSQL connection info

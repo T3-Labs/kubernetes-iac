@@ -17,6 +17,8 @@ class MinioService(pulumi.ComponentResource):
         storage_class: str = "local-path",
         storage_size: str = "10Gi",
         secret_name: str = "backup-secret", # Expects ACCESS_KEY_ID and ACCESS_KEY_SECRET keys
+        api_domain: Optional[str] = None,
+        console_domain: Optional[str] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -125,8 +127,69 @@ class MinioService(pulumi.ComponentResource):
                     )
                 ],
             ),
-            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
+        # Ingress (Optional)
+        if api_domain and console_domain:
+            ingress = k8s.networking.v1.Ingress(
+                f"{resource_name}-ingress",
+                metadata=k8s.meta.v1.ObjectMetaArgs(
+                    name="minio-ingress",
+                    namespace=namespace,
+                    annotations={
+                        "traefik.ingress.kubernetes.io/router.entrypoints": "web",
+                        "traefik.ingress.kubernetes.io/router.middlewares": "default-strip-prefix@kubernetescrd", # Example, maybe not needed if paths are root
+                    }
+                ),
+                spec=k8s.networking.v1.IngressSpecArgs(
+                    ingress_class_name="traefik-ingress-release",
+                    rules=[
+                        k8s.networking.v1.IngressRuleArgs(
+                            host=api_domain,
+                            http=k8s.networking.v1.HTTPIngressRuleValueArgs(
+                                paths=[
+                                    k8s.networking.v1.HTTPIngressPathArgs(
+                                        path="/",
+                                        path_type="Prefix",
+                                        backend=k8s.networking.v1.IngressBackendArgs(
+                                            service=k8s.networking.v1.IngressServiceBackendArgs(
+                                                name="minio",
+                                                port=k8s.networking.v1.ServiceBackendPortArgs(
+                                                    number=9000
+                                                )
+                                            )
+                                        )
+                                    )
+                                ]
+                            )
+                        ),
+                        k8s.networking.v1.IngressRuleArgs(
+                            host=console_domain,
+                            http=k8s.networking.v1.HTTPIngressRuleValueArgs(
+                                paths=[
+                                    k8s.networking.v1.HTTPIngressPathArgs(
+                                        path="/",
+                                        path_type="Prefix",
+                                        backend=k8s.networking.v1.IngressBackendArgs(
+                                            service=k8s.networking.v1.IngressServiceBackendArgs(
+                                                name="minio",
+                                                port=k8s.networking.v1.ServiceBackendPortArgs(
+                                                    number=9001
+                                                )
+                                            )
+                                        )
+                                    )
+                                ]
+                            )
+                        )
+                    ]
+                ),
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+            )
+
         self.service_url = f"http://minio.{namespace}.svc.cluster.local:9000"
-        self.register_outputs({"service_url": self.service_url})
+        self.register_outputs({
+            "service_url": self.service_url,
+            "api_url": f"http://{api_domain}" if api_domain else None,
+            "console_url": f"http://{console_domain}" if console_domain else None
+            })
