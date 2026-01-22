@@ -94,6 +94,10 @@ class MinioService(pulumi.ComponentResource):
                                             )
                                         )
                                     ),
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="MINIO_PROMETHEUS_AUTH_TYPE",
+                                        value="public"
+                                    ),
                                 ],
                                 ports=[
                                     k8s.core.v1.ContainerPortArgs(container_port=9000),
@@ -127,6 +131,7 @@ class MinioService(pulumi.ComponentResource):
                     )
                 ],
             ),
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
         # Ingress (Optional)
@@ -186,6 +191,32 @@ class MinioService(pulumi.ComponentResource):
                 ),
                 opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
             )
+
+        # Observability (PodMonitor for Prometheus)
+        pod_monitor = k8s.apiextensions.CustomResource(
+            f"{resource_name}-monitor",
+            api_version="monitoring.coreos.com/v1",
+            kind="PodMonitor",
+            metadata={
+                "name": "minio",
+                "namespace": namespace,
+                "labels": {"app": "minio"}
+            },
+            spec={
+                "selector": {
+                    "matchLabels": {"app": "minio"}
+                },
+                "podMetricsEndpoints": [
+                    {
+                        "port": "api", # Targets port 9000
+                        "path": "/minio/v2/metrics/cluster",
+                        "interval": "15s",
+                        "scheme": "http"
+                    }
+                ]
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
 
         self.service_url = f"http://minio.{namespace}.svc.cluster.local:9000"
         self.api_url = f"http://{api_domain}" if api_domain else None
