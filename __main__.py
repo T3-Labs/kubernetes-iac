@@ -355,8 +355,8 @@ pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
 
 pulumi.export("grafana_url", monitoring.url)
 pulumi.export("grafana_admin_password", "adminpassword")
-pulumi.export("minio_api_url", minio.outputs["api_url"])
-pulumi.export("minio_console_url", minio.outputs["console_url"])
+pulumi.export("minio_api_url", minio.api_url)
+pulumi.export("minio_console_url", minio.console_url)
 pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
 
 # PostgreSQL connection info

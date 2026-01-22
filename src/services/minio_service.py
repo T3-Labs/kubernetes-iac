@@ -188,8 +188,11 @@ class MinioService(pulumi.ComponentResource):
             )
 
         self.service_url = f"http://minio.{namespace}.svc.cluster.local:9000"
+        self.api_url = f"http://{api_domain}" if api_domain else None
+        self.console_url = f"http://{console_domain}" if console_domain else None
+
         self.register_outputs({
             "service_url": self.service_url,
-            "api_url": f"http://{api_domain}" if api_domain else None,
-            "console_url": f"http://{console_domain}" if console_domain else None
+            "api_url": self.api_url,
+            "console_url": self.console_url
             })
