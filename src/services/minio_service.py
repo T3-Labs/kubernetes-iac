@@ -143,7 +143,6 @@ class MinioService(pulumi.ComponentResource):
                     namespace=namespace,
                     annotations={
                         "traefik.ingress.kubernetes.io/router.entrypoints": "web",
-                        "traefik.ingress.kubernetes.io/router.middlewares": "default-strip-prefix@kubernetescrd", # Example, maybe not needed if paths are root
                     }
                 ),
                 spec=k8s.networking.v1.IngressSpecArgs(
