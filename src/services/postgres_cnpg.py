@@ -69,6 +69,19 @@ class CnpgCluster(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[ns])
         )
 
+        backup_secret = k8s.core.v1.Secret(
+            f"{resource_name}-backup-secret",
+            metadata=k8s.meta.v1.ObjectMetaArgs(
+                name="backup-secret", # Must match the reference in Cluster spec
+                namespace=namespace
+            ),
+            string_data={
+                "ACCESS_KEY_ID": "placeholder-access-key", 
+                "ACCESS_KEY_SECRET": "placeholder-secret-key",
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[ns])
+        )
+
         parameters = {
             "wal_level": "replica",
             "max_wal_senders": "10",
