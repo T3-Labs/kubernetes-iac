@@ -77,7 +77,7 @@ class CnpgMonitoring(pulumi.ComponentResource):
 
         # Grafana Dashboard - CloudNativePG Details (ID: 20417)
         # Source: https://grafana.com/grafana/dashboards/20417-cloudnativepg-details/
-        dashboard_json = """{
+        dashboard_json = r"""{
   "annotations": {
     "list": [
       {
