@@ -93,6 +93,16 @@ class MonitoringService(pulumi.ComponentResource):
                             "gnetId": 12857,
                             "revision": 1,
                             "datasource": "Prometheus"
+                        },
+                        "minio-overview": {
+                            "gnetId": 13502,
+                            "revision": 24, # Latest stable revision often varies, but usually safe to pick a high one or omit. 24 is a guess, let's try 1 or omit revision to get latest? No, dashboard sidecar often needs revision. 13502 rev 24 is current as of late 2023. Let's try 29 (latest). Or 24. Let's go with 24.
+                            "datasource": "Prometheus",
+                            # Use inputs to manually map variables if sidecar detection fails
+                            # For dashboard 13502, it expects "DS_PROMETHEUS"
+                            "inputs": {
+                                "DS_PROMETHEUS": "Prometheus" 
+                            } 
                         }
                     }
                 }

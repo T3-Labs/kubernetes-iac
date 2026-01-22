@@ -143,6 +143,7 @@ class MinioService(pulumi.ComponentResource):
                     namespace=namespace,
                     annotations={
                         "traefik.ingress.kubernetes.io/router.entrypoints": "web",
+                        "pulumi.com/skipAwait": "true",
                     }
                 ),
                 spec=k8s.networking.v1.IngressSpecArgs(
@@ -211,6 +212,55 @@ class MinioService(pulumi.ComponentResource):
                         "path": "/minio/v2/metrics/cluster",
                         "interval": "15s",
                         "scheme": "http"
+                    }
+                ]
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        # Alerts (PrometheusRule)
+        prometheus_rule = k8s.apiextensions.CustomResource(
+            f"{resource_name}-alerts",
+            api_version="monitoring.coreos.com/v1",
+            kind="PrometheusRule",
+            metadata={
+                "name": "minio-alerts",
+                "namespace": namespace,
+                "labels": {"role": "alert-rules"}
+            },
+            spec={
+                "groups": [
+                    {
+                        "name": "minio.rules",
+                        "rules": [
+                            {
+                                "alert": "MinioInstanceDown",
+                                "expr": "up{job=\"minio\"} == 0",
+                                "for": "1m",
+                                "labels": {"severity": "critical"},
+                                "annotations": {
+                                    "summary": "MinIO instance {{ $labels.pod }} is down"
+                                }
+                            },
+                            {
+                                "alert": "MinioStorageUseHigh",
+                                "expr": "(minio_cluster_capacity_usable_total_bytes - minio_cluster_capacity_usable_free_bytes) / minio_cluster_capacity_usable_total_bytes > 0.85",
+                                "for": "5m",
+                                "labels": {"severity": "warning"},
+                                "annotations": {
+                                    "summary": "MinIO storage usage > 85%"
+                                }
+                            },
+                            {
+                                "alert": "MinioOfflineDrives",
+                                "expr": "minio_cluster_drive_offline_total > 0",
+                                "for": "1m",
+                                "labels": {"severity": "critical"},
+                                "annotations": {
+                                    "summary": "MinIO has offline drives"
+                                }
+                            }
+                        ]
                     }
                 ]
             },
