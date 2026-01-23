@@ -64,7 +64,7 @@ class TraefikIngress(pulumi.ComponentResource):
                     "exposedPort": 443,
                     "protocol": "TCP",
                     "http3": {"enabled": False},
-                    "tls": {"enabled": True}
+                    # "tls": {"enabled": True}  <-- Removed as per new chart schema
                 },
                 "metrics": {
                     "port": 9101,
@@ -93,11 +93,10 @@ class TraefikIngress(pulumi.ComponentResource):
                     "addServicesLabels": True
                 }
             },
-            "globalArguments": [
-                "--global.checknewversion=false",
-                "--global.sendanonymoususage=false"
-            ],
+            # "globalArguments": [] <-- Removed as per new chart schema
             "additionalArguments": [
+                "--global.checknewversion=false",
+                "--global.sendanonymoususage=false",
                 "--api.insecure=true",
                 "--api.dashboard=true",
                 "--providers.kubernetesingress.ingressclass=traefik-ingress-release",
