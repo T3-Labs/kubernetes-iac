@@ -3,27 +3,41 @@ import pulumi
 from pulumi_kubernetes import Provider
 import pulumi_command as command
 
+# --- Infrastructure Imports ---
 from src.infrastructure.cluster import Rke2Cluster
-from src.services.traefik import TraefikIngress
-from src.services.metallb import MetalLBService
-from src.services.redis import RedisService
-from src.services.argocd import ArgoCDService
-from src.services.rabbitmq import RabbitMQService
-from src.services.cert_manager import CertManagerService
-from src.services.cnpg_operator import CnpgOperator
-from src.services.postgres_cnpg import CnpgCluster
-from src.services.minio_service import MinioService
-from src.services.pgbouncer_cnpg import CnpgPgbouncer
-from src.services.hpa_pgbouncer import CnpgPgbouncerHpa
-from src.services.monitoring_cnpg import CnpgMonitoring
-from src.services.monitoring import MonitoringService
-from src.services.tempo import TempoService
-from src.services.otel_collector import OtelCollectorService
-from src.services.loki import LokiService
-from src.services.promtail import PromtailService
 
+# --- Service Imports ---
+from src.services.networking.traefik.traefik import TraefikIngress
+from src.services.networking.metallb.metallb import MetalLBService
+from src.services.networking.cert_manager.cert_manager import CertManagerService
+
+from src.services.database.redis.redis import RedisService
+from src.services.database.minio.minio_service import MinioService
+from src.services.database.postgres.cnpg_operator import CnpgOperator
+from src.services.database.postgres.postgres_cnpg import CnpgCluster
+from src.services.database.postgres.pgbouncer_cnpg import CnpgPgbouncer
+from src.services.database.postgres.hpa_pgbouncer import CnpgPgbouncerHpa
+
+from src.services.observability.monitoring_cnpg.monitoring_cnpg import CnpgMonitoring
+from src.services.observability.monitoring.monitoring import MonitoringService
+from src.services.observability.tempo.tempo import TempoService
+from src.services.observability.otel_collector.otel_collector import OtelCollectorService
+from src.services.observability.loki.loki import LokiService
+from src.services.observability.promtail.promtail import PromtailService
+
+from src.services.messaging.rabbitmq.rabbitmq import RabbitMQService
+from src.services.gitops.argocd.argocd import ArgoCDService
+
+# --- Export Module Imports ---
+from src.exports.infrastructure import export_cluster_info, export_cert_manager_info, export_traefik_info
+from src.exports.gitops import export_argocd_info
+from src.exports.database import export_redis_info, export_minio_info, export_postgres_cluster_info, export_pgbouncer_info
+from src.exports.observability import export_monitoring_info, export_otel_info
+from src.exports.messaging import export_rabbitmq_info
+
+
+# --- Configuration ---
 config = pulumi.Config()
-
 
 def _validate_private_key(key: str) -> str:
     """Ensure the provided value looks like an SSH private key and not a file path."""
@@ -35,13 +49,11 @@ def _validate_private_key(key: str) -> str:
         )
     return key.strip()
 
-
 def _get_int(value: str, default: int) -> int:
     try:
         return int(value)
     except Exception:
         return default
-
 
 install_mode = config.get("install_mode") or os.getenv("INSTALL_MODE") or "ssh"
 
@@ -72,7 +84,6 @@ metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE
 letsencrypt_env = (config.get("letsencrypt_env") or os.getenv("LETSENCRYPT_ENV") or "production").lower()
 
 cnpg_namespace = config.get("cnpg_namespace") or os.getenv("CNPG_NAMESPACE") or "cnpg-database"
-# Default to "local-path" (RKE2 standard) instead of "ceph-rbd" unless explicitly configured
 cnpg_storage_class = config.get("cnpg_storage_class") or os.getenv("CNPG_STORAGE_CLASS") or "local-path"
 cnpg_volume_size = config.get("cnpg_volume_size") or os.getenv("CNPG_VOLUME_SIZE") or "20Gi"
 cnpg_instances = _get_int(config.get("cnpg_instances") or os.getenv("CNPG_INSTANCES") or "2", 2)
@@ -93,6 +104,8 @@ if metallb_ip_range:
 else:
     metallb_ip_range_list = []
 
+
+# --- RESOURCES: Cluster & Provider ---
 cluster = Rke2Cluster(
     resource_name="onprem-cluster",
     server_ip=server_ip,
@@ -101,15 +114,14 @@ cluster = Rke2Cluster(
     install_mode=install_mode,
 )
 
-# --- LEVEL 1: System Layer (Depends on Cluster) ---
-# Resources that provide core cluster functionality (Ingress, Certs, Operators, Storage, LB)
-
 kubernetes_provider = Provider(
     "k8s-provider",
     kubeconfig=cluster.kubeconfig,
 )
 
-# 1.1 MetalLB (Network Layer)
+# --- LEVEL 1: System Layer (Networking & Core) ---
+
+# 1.1 MetalLB
 if network_mode == "metallb":
     if not metallb_ip_range_list:
         raise Exception("network_mode='metallb' requires 'metallb_ip_range' config.")
@@ -125,7 +137,7 @@ if network_mode == "metallb":
 else:
     system_layer_deps = [cluster]
 
-# 1.2 Traefik (Ingress Layer)
+# 1.2 Traefik
 traefik = TraefikIngress(
     resource_name="traefik-ingress",
     kubernetes_provider=kubernetes_provider,
@@ -133,7 +145,7 @@ traefik = TraefikIngress(
     opts=pulumi.ResourceOptions(depends_on=system_layer_deps)
 )
 
-# 1.3 Cert Manager (Security Layer)
+# 1.3 Cert Manager
 cert_manager = CertManagerService(
     resource_name="cert-manager",
     kubernetes_provider=kubernetes_provider,
@@ -153,8 +165,7 @@ cnpg_operator = CnpgOperator(
 system_ready = [traefik, cert_manager, cnpg_operator]
 
 
-# --- LEVEL 2: Data Layer (Depends on System Layer) ---
-# Databases, Queues, Caches
+# --- LEVEL 2: Data Layer (Databases & Queues) ---
 
 # 2.1 Redis
 redis_domain = f"redis.{server_ip}.nip.io"
@@ -176,9 +187,7 @@ rabbitmq = RabbitMQService(
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
-# 2.3 CNPG Cluster (Postgres)
-# Needs Operator + CertManager (if we used it for CNPG, but here mainly Operator)
-# We recreate the specific dependency check logic for CNPG
+# 2.3 CNPG Cluster
 cnpg_dependency = [cnpg_operator.manifest]
 if install_mode == "ssh":
     cnpg_ready_check = command.remote.Command(
@@ -191,65 +200,7 @@ if install_mode == "ssh":
         create="sudo /bin/bash -c 'KUBECONFIG=/etc/rancher/rke2/rke2.yaml; KUBECTL=/var/lib/rancher/rke2/bin/kubectl; until $KUBECTL get ns cnpg-system --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-system namespace...\"; sleep 5; done; until $KUBECTL get deployment -n cnpg-system cnpg-controller-manager --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-controller-manager deployment...\"; sleep 5; done; $KUBECTL rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig $KUBECONFIG && sleep 10'",
         opts=pulumi.ResourceOptions(depends_on=[cnpg_operator.manifest], parent=cnpg_operator)
     )
-    # Check depends on operator, and cluster depends on check
     cnpg_dependency = [cnpg_ready_check]
-
-
-# 2.3c CNPG Monitoring (Alerts)
-cnpg_monitoring = CnpgMonitoring(
-    resource_name="cnpg-monitoring",
-    kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_operator])
-)
-
-# 2.4 Monitoring & Observability (Prometheus + Grafana + Tempo + OTel)
-
-# Tempo (Traces)
-tempo = TempoService(
-    resource_name="tempo",
-    kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace, # Reuse namespace or use 'monitoring'
-    opts=pulumi.ResourceOptions(depends_on=system_ready)
-)
-
-# OTel Collector (Receiver)
-otel_collector = OtelCollectorService(
-    resource_name="otel-collector",
-    kubernetes_provider=kubernetes_provider,
-    tempo_endpoint="tempo:4317", # Internal service name of Tempo
-    namespace=cnpg_namespace,
-    opts=pulumi.ResourceOptions(depends_on=[tempo])
-)
-
-# Loki (Logs)
-loki = LokiService(
-    resource_name="loki",
-    kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    opts=pulumi.ResourceOptions(depends_on=system_ready)
-)
-
-# Promtail (Log Collector)
-promtail = PromtailService(
-    resource_name="promtail",
-    kubernetes_provider=kubernetes_provider,
-    loki_endpoint=loki.service_url,
-    namespace=cnpg_namespace,
-    opts=pulumi.ResourceOptions(depends_on=[loki])
-)
-
-# Grafana + Prometheus
-monitoring_domain = f"grafana.{server_ip}.nip.io"
-monitoring = MonitoringService(
-    resource_name="monitoring-stack",
-    kubernetes_provider=kubernetes_provider,
-    domain=monitoring_domain,
-    issuer_name=cert_manager.active_issuer_name,
-    tempo_url=tempo.service_url, # Inject Tempo DataSource
-    loki_url=loki.service_url,   # Inject Loki DataSource
-    opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
-)
 
 cnpg_cluster = CnpgCluster(
     resource_name="cnpg-cluster",
@@ -263,10 +214,59 @@ cnpg_cluster = CnpgCluster(
     app_username=cnpg_app_user,
     app_password=cnpg_app_password,
     superuser_password=cnpg_superuser_password,
-    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency) # Implicitly depends on system_ready via operator
+    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency)
 )
 
-# 2.3b MinIO (Backups) - Must be after cnpg_cluster because it relies on the secret created there
+# 2.4 Monitoring (Observability)
+cnpg_monitoring = CnpgMonitoring(
+    resource_name="cnpg-monitoring",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=[cnpg_operator])
+)
+
+tempo = TempoService(
+    resource_name="tempo",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace, 
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+otel_collector = OtelCollectorService(
+    resource_name="otel-collector",
+    kubernetes_provider=kubernetes_provider,
+    tempo_endpoint="tempo:4317",
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=[tempo])
+)
+
+loki = LokiService(
+    resource_name="loki",
+    kubernetes_provider=kubernetes_provider,
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+promtail = PromtailService(
+    resource_name="promtail",
+    kubernetes_provider=kubernetes_provider,
+    loki_endpoint=loki.service_url,
+    namespace=cnpg_namespace,
+    opts=pulumi.ResourceOptions(depends_on=[loki])
+)
+
+monitoring_domain = f"grafana.{server_ip}.nip.io"
+monitoring = MonitoringService(
+    resource_name="monitoring-stack",
+    kubernetes_provider=kubernetes_provider,
+    domain=monitoring_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    tempo_url=tempo.service_url,
+    loki_url=loki.service_url,
+    opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
+)
+
+# 2.5 MinIO
 minio_api_domain = f"minio.{server_ip}.nip.io"
 minio_console_domain = f"minio-console.{server_ip}.nip.io"
 minio = MinioService(
@@ -282,10 +282,9 @@ minio = MinioService(
 data_layer_ready = [redis, rabbitmq, cnpg_cluster]
 
 
-# --- LEVEL 3: Application Layer (Depends on Data/System) ---
-# Applications that consume data services
+# --- LEVEL 3: Application Layer (PgBouncer, ArgoCD) ---
 
-# 3.1 PgBouncer config (standalone PgBouncer with NodePort access)
+# 3.1 PgBouncer
 pgbouncer_poolers = CnpgPgbouncer(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
@@ -301,7 +300,6 @@ pgbouncer_poolers = CnpgPgbouncer(
     opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
 )
 
-# 3.2 HPA
 pgbouncer_hpa = CnpgPgbouncerHpa(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
@@ -314,7 +312,7 @@ pgbouncer_hpa = CnpgPgbouncerHpa(
     opts=pulumi.ResourceOptions(depends_on=[pgbouncer_poolers])
 )
 
-# 3.3 ArgoCD
+# 3.2 ArgoCD
 argocd_domain = f"argocd.{server_ip}.nip.io"
 argocd = ArgoCDService(
     resource_name="argocd-gitops",
@@ -322,54 +320,29 @@ argocd = ArgoCDService(
     network_mode=network_mode,
     domain=argocd_domain,
     issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=system_ready) # ArgoCD needs Ingress + Certs
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
+
 
 # --- EXPORTS ---
 
-pulumi.export("kubeconfig", cluster.kubeconfig)
-pulumi.export("server_ip", server_ip)
-pulumi.export("network_mode", network_mode)
-pulumi.export("letsencrypt_env", letsencrypt_env)
-pulumi.export("issuer_active", cert_manager.active_issuer_name)
-pulumi.export("issuer_production", cert_manager.production_issuer_name)
-pulumi.export("issuer_staging", cert_manager.staging_issuer_name)
-pulumi.export("traefik_dashboard_url", f"http://traefik.{server_ip}.nip.io/dashboard/")
+# Infrastructure
+export_cluster_info(cluster.kubeconfig, server_ip, network_mode, letsencrypt_env)
+export_cert_manager_info(cert_manager.active_issuer_name, cert_manager.production_issuer_name, cert_manager.staging_issuer_name)
+export_traefik_info(server_ip)
 
-pulumi.export("argocd_url", f"http://{argocd_domain}")
-pulumi.export(
-    "argocd_admin_password_command",
-    pulumi.Output.concat(
-        "kubectl -n ",
-        argocd.release.namespace,
-        " get secret argocd-initial-admin-secret -o jsonpath={.data.password} | base64 -d",
-    ),
-)
+# GitOps
+export_argocd_info(argocd_domain, argocd.release.namespace)
 
-pulumi.export("redis_insight_url", redis.url)
-pulumi.export("redis_password", "redispassword")
-pulumi.export("redis_local_access", f"{server_ip}:30379")
+# Database
+export_redis_info(redis.url, server_ip)
+export_minio_info(minio.api_url, minio.console_url)
+export_postgres_cluster_info(cnpg_namespace, cnpg_app_user, cnpg_app_password, cnpg_db_name)
+export_pgbouncer_info(server_ip, cnpg_app_user, cnpg_app_password, cnpg_db_name)
 
-pulumi.export("rabbitmq_management_url", rabbitmq.url)
-pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
+# Monitoring
+export_monitoring_info(monitoring.url)
+export_otel_info(server_ip, cnpg_namespace)
 
-pulumi.export("grafana_url", monitoring.url)
-pulumi.export("grafana_admin_password", "adminpassword")
-pulumi.export("minio_api_url", minio.api_url)
-pulumi.export("minio_console_url", minio.console_url)
-pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
-
-# PostgreSQL connection info
-cnpg_rw_svc = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
-cnpg_ro_svc = f"pg-cluster-ro.{cnpg_namespace}.svc.cluster.local"
-
-pulumi.export("cnpg_rw_service", cnpg_rw_svc)
-pulumi.export("cnpg_ro_service", cnpg_ro_svc)
-pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_svc}:5432/{cnpg_db_name}")
-pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_svc}:5432/{cnpg_db_name}")
-
-# External access via PgBouncer NodePort (no TLS required for dev)
-pulumi.export("pgbouncer_rw_nodeport", f"{server_ip}:30442")
-pulumi.export("pgbouncer_ro_nodeport", f"{server_ip}:30443")
-pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30442/{cnpg_db_name}")
-pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30443/{cnpg_db_name}")
+# Messaging
+export_rabbitmq_info(rabbitmq.url, server_ip)
