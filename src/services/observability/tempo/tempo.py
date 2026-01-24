@@ -23,14 +23,41 @@ class TempoService(pulumi.ComponentResource):
         # In a real prod environment with S3, we would configure backend storage here.
         # For on-prem without S3, we can use local PVCs.
         default_values = {
-            "tempo": {
-                "repository": "grafana/tempo",
-                "tag": "latest",
-                "pullPolicy": "IfNotPresent",
-            },
+            # Use chart defaults for image to ensure config compatibility
+            # "tempo": {
+            #     "repository": "grafana/tempo",
+            #     "tag": "latest",
+            #     "pullPolicy": "IfNotPresent",
+            # },
             "persistence": {
                 "enabled": True,
                 "size": "10Gi"
+            },
+            "metricsGenerator": {
+                "enabled": True,
+                "config": {
+                    "storage": {
+                        "path": "/var/tempo/wal"
+                    }
+                }
+            },
+            "tempo": {
+                "metricsGenerator": {
+                    "enabled": True,
+                    "remote_write": [], # Can attach Prometheus remote write here if needed
+                    "storage": {
+                        "path": "/var/tempo/wal",
+                        "remote_write_flush_deadline": "1m"
+                    },
+                    # Ensure processor is enabled for local spans
+                    "processor": {
+                        "local_span": {
+                             "metrics_generator": {
+                                 "enabled": True
+                             }
+                        }
+                    }
+                }
             }
         }
 
@@ -55,7 +82,7 @@ class TempoService(pulumi.ComponentResource):
         )
 
         # The internal service URL for Grafana to connect to
-        self.service_url = f"http://tempo.{namespace}.svc.cluster.local:3100"
+        self.service_url = f"http://tempo.{namespace}.svc.cluster.local:3200"
 
         self.register_outputs({
             "service_url": self.service_url
