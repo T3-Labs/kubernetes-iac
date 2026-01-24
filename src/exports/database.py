@@ -43,5 +43,5 @@ def export_postgres_cluster_info(namespace, cluster_name, superuser_password_sec
         pulumi.export("stackgres_admin_ui_url", admin_url)
 
     # If using kubectl port-forward (Corrected mapping local 9443 to remote 443):
-    pulumi.export("stackgres_admin_ui_cmd", "kubectl port-forward -n stackgres svc/stackgres-restapi 9443:443")
+    pulumi.export("stackgres_admin_ui_cmd", "https://stackgres.192.168.2.3.nip.io")
 
