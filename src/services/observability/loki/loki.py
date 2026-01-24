@@ -42,6 +42,9 @@ class LokiService(pulumi.ComponentResource):
                             }
                         }
                     ]
+                },
+                "limits_config": {
+                    "volume_enabled": True
                 }
             },
             "deploymentMode": "SingleBinary",
