@@ -119,7 +119,7 @@ class StackGresCluster(pulumi.ComponentResource):
                 selector={
                     "app": "StackGresCluster",
                     "stackgres.io/cluster-name": resource_name,
-                    "role": "master"
+                    "role": "primary"
                 }
             ),
             opts=pulumi.ResourceOptions(
