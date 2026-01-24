@@ -96,6 +96,67 @@ class StackGresCluster(pulumi.ComponentResource):
         self.cluster_name = resource_name
         self.namespace = namespace
 
+        # External Access Services (NodePort)
+        from pulumi_kubernetes.core.v1 import Service, ServiceSpecArgs, ServicePortArgs
+        from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
+
+        self.external_rw_service = Service(
+            f"{resource_name}-external-rw",
+            metadata=ObjectMetaArgs(
+                name=f"{resource_name}-external-rw",
+                namespace=namespace
+            ),
+            spec=ServiceSpecArgs(
+                type="NodePort",
+                ports=[
+                    ServicePortArgs(
+                        name="postgres",
+                        port=5432,
+                        target_port=5432,
+                        node_port=30432
+                    )
+                ],
+                selector={
+                    "app": "StackGresCluster",
+                    "stackgres.io/cluster-name": resource_name,
+                    "role": "master"
+                }
+            ),
+            opts=pulumi.ResourceOptions(
+                provider=kubernetes_provider,
+                parent=self,
+                depends_on=[self.cluster]
+            )
+        )
+
+        self.external_ro_service = Service(
+            f"{resource_name}-external-ro",
+            metadata=ObjectMetaArgs(
+                name=f"{resource_name}-external-ro",
+                namespace=namespace
+            ),
+            spec=ServiceSpecArgs(
+                type="NodePort",
+                ports=[
+                    ServicePortArgs(
+                        name="postgres",
+                        port=5432,
+                        target_port=5432,
+                        node_port=30433
+                    )
+                ],
+                selector={
+                    "app": "StackGresCluster",
+                    "stackgres.io/cluster-name": resource_name
+                }
+            ),
+            opts=pulumi.ResourceOptions(
+                provider=kubernetes_provider,
+                parent=self,
+                depends_on=[self.cluster]
+            )
+        )
+
         # StackGres creates services:
         # - <cluster-name> (Read-Write)
         # - <cluster-name>-replicas (Read-Only)
@@ -104,5 +165,7 @@ class StackGresCluster(pulumi.ComponentResource):
         
         self.register_outputs({
             "cluster_name": self.cluster_name,
-            "namespace": self.namespace
+            "namespace": self.namespace,
+            "external_rw_port": 30432,
+            "external_ro_port": 30433
         })

@@ -54,6 +54,8 @@ class RabbitMQCluster(pulumi.ComponentResource):
         storage_class: str = "local-path",
         storage_size: str = "8Gi",
         replicas: int = 1,
+        username: str = "admin",
+        password: str = "admin123",
         issuer_name: str = "letsencrypt-production",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
@@ -69,12 +71,42 @@ class RabbitMQCluster(pulumi.ComponentResource):
             storage_class: StorageClass for persistence.
             storage_size: Size of the persistent volume.
             replicas: Number of RabbitMQ replicas.
+            username: RabbitMQ admin username.
+            password: RabbitMQ admin password.
             issuer_name: ClusterIssuer name for TLS certificates.
             opts: Additional Pulumi resource options.
         """
         super().__init__('custom:services:RabbitMQCluster', resource_name, None, opts)
 
         cluster_name = "rabbitmq-cluster"
+
+        from pulumi_kubernetes.core.v1 import Namespace as K8sNamespace
+        import base64
+
+        self.namespace_resource = K8sNamespace(
+            f"{resource_name}-namespace",
+            metadata=ObjectMetaArgs(name=namespace),
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        self.credentials_secret = Secret(
+            f"{resource_name}-credentials",
+            metadata=ObjectMetaArgs(
+                name=f"{cluster_name}-default-user",
+                namespace=namespace
+            ),
+            type="Opaque",
+            string_data={
+                "username": username,
+                "password": password,
+                "default_user.conf": f"default_user = {username}\ndefault_pass = {password}"
+            },
+            opts=pulumi.ResourceOptions(
+                provider=kubernetes_provider,
+                parent=self,
+                depends_on=[self.namespace_resource]
+            )
+        )
 
         self.cluster = CustomResource(
             f"{resource_name}-cluster",
@@ -108,7 +140,11 @@ class RabbitMQCluster(pulumi.ComponentResource):
                     "additionalPlugins": []
                 }
             },
-            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+            opts=pulumi.ResourceOptions(
+                provider=kubernetes_provider,
+                parent=self,
+                depends_on=[self.credentials_secret]
+            )
         )
 
         self.ingress = Ingress(
