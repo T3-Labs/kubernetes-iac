@@ -35,11 +35,11 @@ class RabbitMQService(pulumi.ComponentResource):
             "replicaCount": 1, 
             "image": {
                 "registry": "docker.io",
-                "repository": "bitnami/rabbitmq",
-                "tag": "latest",
-                "pullPolicy": "Always"
+                "repository": "rabbitmq",
+                "tag": "4.1.8-management",
+                "pullPolicy": "IfNotPresent"
             },
-            # "podAnnotations": { "force-update": "2" }, # Removed, update triggers automatically
+            # "podAnnotations": { "force-update": "3" }, # Force update again
             "auth": {
                 "username": "user",
                 "password": "password",
@@ -50,6 +50,11 @@ class RabbitMQService(pulumi.ComponentResource):
                 "storageClass": "local-path",
                 "size": "8Gi"
             },
+            # Remove extraPlugins to avoid Bitnami Init Container crash
+            # "extraPlugins": "rabbitmq_management rabbitmq_prometheus",
+            "extraEnvVars": [
+                { "name": "RABBITMQ_PLUGINS", "value": "rabbitmq_management,rabbitmq_prometheus" }
+            ],
             "service": {
                 "type": "NodePort",
                 "nodePorts": {
@@ -91,7 +96,7 @@ class RabbitMQService(pulumi.ComponentResource):
                 "failureThreshold": 6
             },
             # Explicitly enable management plugin (though chart usually does it by default)
-            "extraPlugins": "rabbitmq_management rabbitmq_prometheus" 
+            # "extraPlugins": "rabbitmq_management rabbitmq_prometheus" 
         }
 
         self.release = Release(
