@@ -179,8 +179,14 @@ rabbitmq = RabbitMQService(
 )
 
 # 2.3 StackGres Cluster (Postgres)
-# Note: StackGres Operator manages the CRDs. We verify it's ready simply by depending on the Helm release.
-# For production, we might add a readiness check for the CRDs, but Helm usually waits for deployment.
+# Create Namespace for the database cluster
+from pulumi_kubernetes.core.v1 import Namespace
+
+pg_namespace_resource = Namespace(
+    "pg-namespace",
+    metadata={"name": pg_cluster_namespace},
+    opts=pulumi.ResourceOptions(provider=kubernetes_provider)
+)
 
 stackgres_cluster = StackGresCluster(
     resource_name="pg-cluster",
@@ -191,7 +197,9 @@ stackgres_cluster = StackGresCluster(
     storage_class=pg_storage_class,
     storage_size=pg_volume_size,
     # User/Pass are handled via StackGres defaults/secrets
-    opts=pulumi.ResourceOptions(depends_on=[stackgres_operator.release])
+    opts=pulumi.ResourceOptions(
+        depends_on=[stackgres_operator.release, pg_namespace_resource]
+    )
 )
 
 # 2.4 Monitoring (Observability)
@@ -238,6 +246,7 @@ monitoring = MonitoringService(
 )
 
 # 2.5 MinIO (Backups - StackGres has its own backup config, but we keep MinIO for general storage)
+# MinIO creates PrometheusRules, so it MUST wait for Monitoring stack (which installs Prometheus Operator CRDs)
 minio_api_domain = f"minio.{server_ip}.nip.io"
 minio_console_domain = f"minio-console.{server_ip}.nip.io"
 minio = MinioService(
@@ -247,7 +256,7 @@ minio = MinioService(
     secret_name="minio-creds", 
     api_domain=minio_api_domain,
     console_domain=minio_console_domain,
-    opts=pulumi.ResourceOptions(depends_on=system_ready) 
+    opts=pulumi.ResourceOptions(depends_on=[monitoring]) 
 )
 
 data_layer_ready = [redis, rabbitmq, stackgres_cluster]
