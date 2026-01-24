@@ -58,8 +58,34 @@ class StackGresOperator(pulumi.ComponentResource):
         # Expose Admin UI via Ingress if domain is provided
         if admin_ingress_domain:
             from pulumi_kubernetes.networking.v1 import Ingress, IngressSpecArgs, IngressRuleArgs, HTTPIngressRuleValueArgs, HTTPIngressPathArgs, IngressBackendArgs, IngressServiceBackendArgs, ServiceBackendPortArgs
+            from pulumi_kubernetes.core.v1 import Service, ServiceSpecArgs, ServicePortArgs
             from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 
+            # 1. Create a workaround Service that targets port 9080 (HTTP) on the pods.
+            # This allows Traefik to speak plain HTTP to the backend, avoiding 400 Bad Request error
+            # caused by Traefik sending HTTP to an HTTPS port (443->9443).
+            self.http_service = Service(
+                f"{resource_name}-http-svc",
+                metadata=ObjectMetaArgs(
+                    name="stackgres-restapi-http",
+                    namespace=namespace,
+                ),
+                spec=ServiceSpecArgs(
+                    ports=[
+                        ServicePortArgs(
+                            name="http",
+                            port=80,
+                            target_port=9080 # Targets the HTTP port of the Admin UI container
+                        )
+                    ],
+                    selector={
+                        "stackgres.io/restapi": "true" # Selects the Admin UI pods
+                    }
+                ),
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+            )
+
+            # 2. Ingress pointing to the clear-text service
             self.ingress = Ingress(
                 f"{resource_name}-ingress",
                 metadata=ObjectMetaArgs(
@@ -68,11 +94,10 @@ class StackGresOperator(pulumi.ComponentResource):
                     annotations={
                         "kubernetes.io/ingress.class": "traefik",
                         "cert-manager.io/cluster-issuer": "letsencrypt-production",
-                        # StackGres Admin UI runs on HTTPS (443) internally, so we need to tell Traefik to talk HTTPS to the backend
-                        "traefik.ingress.kubernetes.io/service.serversscheme": "https"
                     }
                 ),
                 spec=IngressSpecArgs(
+                    ingress_class_name="traefik-ingress-release",
                     rules=[IngressRuleArgs(
                         host=admin_ingress_domain,
                         http=HTTPIngressRuleValueArgs(
@@ -81,9 +106,9 @@ class StackGresOperator(pulumi.ComponentResource):
                                 path_type="Prefix",
                                 backend=IngressBackendArgs(
                                     service=IngressServiceBackendArgs(
-                                        name="stackgres-restapi",
+                                        name="stackgres-restapi-http",
                                         port=ServiceBackendPortArgs(
-                                            number=443
+                                            number=80
                                         )
                                     )
                                 )
@@ -95,7 +120,7 @@ class StackGresOperator(pulumi.ComponentResource):
                         "secretName": "stackgres-admin-tls"
                     }]
                 ),
-                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[self.release])
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[self.http_service])
             )
             self.admin_url = f"https://{admin_ingress_domain}"
         else:
