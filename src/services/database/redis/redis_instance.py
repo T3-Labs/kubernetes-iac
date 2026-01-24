@@ -145,6 +145,8 @@ class RedisInstance(pulumi.ComponentResource):
         if redisinsight_enabled:
             insight_labels = {"app": "redisinsight"}
 
+            redis_service_name = f"{instance_name}"
+
             self.redisinsight_deployment = Deployment(
                 f"{resource_name}-insight-deploy",
                 metadata=ObjectMetaArgs(
@@ -162,7 +164,13 @@ class RedisInstance(pulumi.ComponentResource):
                                 ContainerArgs(
                                     name="redisinsight",
                                     image="redis/redisinsight:latest",
-                                    ports=[ContainerPortArgs(container_port=5540)]
+                                    ports=[ContainerPortArgs(container_port=5540)],
+                                    env=[
+                                        {"name": "RI_REDIS_HOST", "value": redis_service_name},
+                                        {"name": "RI_REDIS_PORT", "value": "6379"},
+                                        {"name": "RI_APP_HOST", "value": "0.0.0.0"},
+                                        {"name": "RI_APP_PORT", "value": "5540"}
+                                    ]
                                 )
                             ]
                         )
