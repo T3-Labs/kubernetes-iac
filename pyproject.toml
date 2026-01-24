@@ -12,5 +12,6 @@ dependencies = [
     "pulumi-keycloak>=6.9.0",
     "pulumi-kubernetes>=4.24.1",
     "pulumi-rabbitmq>=3.4.1",
+    "pulumi-random>=4.19.0",
     "pulumi-sonarqube>=1.0.0",
 ]
