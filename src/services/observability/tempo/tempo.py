@@ -37,25 +37,26 @@ class TempoService(pulumi.ComponentResource):
                 "enabled": True,
                 "config": {
                     "storage": {
-                        "path": "/var/tempo/wal"
+                        "path": "/var/tempo/wal",
+                        "remote_write_flush_deadline": "1m"
+                    },
+                    "processor": {
+                        "span_metrics": {
+                            "dimensions": ["http.method", "http.status_code"] # Example dimensions
+                        },
+                        "service_graphs": {
+                            "enabled": True
+                        }
                     }
                 }
             },
             "tempo": {
                 "metricsGenerator": {
                     "enabled": True,
-                    "remote_write": [], # Can attach Prometheus remote write here if needed
+                    # Remove invalid local_span config
                     "storage": {
                         "path": "/var/tempo/wal",
                         "remote_write_flush_deadline": "1m"
-                    },
-                    # Ensure processor is enabled for local spans
-                    "processor": {
-                        "local_span": {
-                             "metrics_generator": {
-                                 "enabled": True
-                             }
-                        }
                     }
                 }
             }
