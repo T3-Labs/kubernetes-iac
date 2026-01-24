@@ -87,6 +87,16 @@ class RabbitMQCluster(pulumi.ComponentResource):
             spec={
                 "replicas": replicas,
                 "image": image,
+                "resources": {
+                    "requests": {
+                        "cpu": "100m",
+                        "memory": "256Mi"
+                    },
+                    "limits": {
+                        "cpu": "500m",
+                        "memory": "512Mi"
+                    }
+                },
                 "persistence": {
                     "storageClassName": storage_class,
                     "storage": storage_size
