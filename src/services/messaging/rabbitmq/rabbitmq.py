@@ -33,6 +33,10 @@ class RabbitMQService(pulumi.ComponentResource):
 
         rabbitmq_values = {
             "replicaCount": 1, 
+            "image": {
+                "tag": "3.13.7-debian-12-r1", # Pin to known stable version
+                "pullPolicy": "IfNotPresent"
+            },
             "auth": {
                 "username": "user",
                 "password": "password",
