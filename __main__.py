@@ -13,12 +13,11 @@ from src.services.networking.cert_manager.cert_manager import CertManagerService
 
 from src.services.database.redis.redis import RedisService
 from src.services.database.minio.minio_service import MinioService
-from src.services.database.postgres.cnpg_operator import CnpgOperator
-from src.services.database.postgres.postgres_cnpg import CnpgCluster
-from src.services.database.postgres.pgbouncer_cnpg import CnpgPgbouncer
-from src.services.database.postgres.hpa_pgbouncer import CnpgPgbouncerHpa
 
-from src.services.observability.monitoring_cnpg.monitoring_cnpg import CnpgMonitoring
+# StackGres Imports
+from src.services.database.stackgres.stackgres_operator import StackGresOperator
+from src.services.database.stackgres.stackgres_cluster import StackGresCluster
+
 from src.services.observability.monitoring.monitoring import MonitoringService
 from src.services.observability.tempo.tempo import TempoService
 from src.services.observability.otel_collector.otel_collector import OtelCollectorService
@@ -31,7 +30,7 @@ from src.services.gitops.argocd.argocd import ArgoCDService
 # --- Export Module Imports ---
 from src.exports.infrastructure import export_cluster_info, export_cert_manager_info, export_traefik_info
 from src.exports.gitops import export_argocd_info
-from src.exports.database import export_redis_info, export_minio_info, export_postgres_cluster_info, export_pgbouncer_info
+from src.exports.database import export_redis_info, export_minio_info, export_postgres_cluster_info
 from src.exports.observability import export_monitoring_info, export_otel_info
 from src.exports.messaging import export_rabbitmq_info
 
@@ -83,21 +82,12 @@ network_mode = config.get("network_mode") or os.getenv("NETWORK_MODE") or "hostn
 metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE")
 letsencrypt_env = (config.get("letsencrypt_env") or os.getenv("LETSENCRYPT_ENV") or "production").lower()
 
-cnpg_namespace = config.get("cnpg_namespace") or os.getenv("CNPG_NAMESPACE") or "cnpg-database"
-cnpg_storage_class = config.get("cnpg_storage_class") or os.getenv("CNPG_STORAGE_CLASS") or "local-path"
-cnpg_volume_size = config.get("cnpg_volume_size") or os.getenv("CNPG_VOLUME_SIZE") or "20Gi"
-cnpg_instances = _get_int(config.get("cnpg_instances") or os.getenv("CNPG_INSTANCES") or "2", 2)
-cnpg_pg_version = config.get("cnpg_pg_version") or os.getenv("CNPG_PG_VERSION") or "16"
-cnpg_app_user = config.get("cnpg_app_user") or os.getenv("CNPG_APP_USER") or "appuser"
-cnpg_app_password = config.get("cnpg_app_password") or os.getenv("CNPG_APP_PASSWORD") or "apppassword"
-cnpg_db_name = config.get("cnpg_db_name") or os.getenv("CNPG_DB_NAME") or "appdb"
-cnpg_superuser_password = config.get("cnpg_superuser_password") or os.getenv("CNPG_SUPERUSER_PASSWORD") or "postgrespassword"
-cnpg_pooler_replicas = _get_int(config.get("cnpg_pooler_replicas") or os.getenv("CNPG_POOLER_REPLICAS") or "2", 2)
-cnpg_pooler_max_conn = _get_int(config.get("cnpg_pooler_max_client_conn") or os.getenv("CNPG_POOLER_MAX_CLIENT_CONN") or "5000", 5000)
-cnpg_pooler_default_size = _get_int(config.get("cnpg_pooler_default_pool_size") or os.getenv("CNPG_POOLER_DEFAULT_POOL_SIZE") or "30", 30)
-hpa_target_conns = _get_int(config.get("cnpg_hpa_target_connections") or os.getenv("CNPG_HPA_TARGET_CONNECTIONS") or "250", 250)
-hpa_min_replicas = _get_int(config.get("cnpg_hpa_min_replicas") or os.getenv("CNPG_HPA_MIN_REPLICAS") or "2", 2)
-hpa_max_replicas = _get_int(config.get("cnpg_hpa_max_replicas") or os.getenv("CNPG_HPA_MAX_REPLICAS") or "10", 10)
+stackgres_namespace = "stackgres" # Default namespace for StackGres
+pg_cluster_namespace = "my-database"
+pg_storage_class = config.get("pg_storage_class") or "local-path"
+pg_volume_size = config.get("pg_volume_size") or "20Gi"
+pg_instances = _get_int(config.get("pg_instances") or "2", 2)
+pg_version = config.get("pg_version") or "16"
 
 if metallb_ip_range:
     metallb_ip_range_list = [metallb_ip_range]
@@ -155,14 +145,15 @@ cert_manager = CertManagerService(
     opts=pulumi.ResourceOptions(depends_on=[traefik])
 )
 
-# 1.4 CNPG Operator
-cnpg_operator = CnpgOperator(
-    resource_name="cnpg-operator",
+# 1.4 StackGres Operator
+stackgres_operator = StackGresOperator(
+    resource_name="stackgres-operator",
     kubernetes_provider=kubernetes_provider,
+    namespace=stackgres_namespace,
     opts=pulumi.ResourceOptions(depends_on=[cluster])
 )
 
-system_ready = [traefik, cert_manager, cnpg_operator]
+system_ready = [traefik, cert_manager, stackgres_operator]
 
 
 # --- LEVEL 2: Data Layer (Databases & Queues) ---
@@ -187,48 +178,28 @@ rabbitmq = RabbitMQService(
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
-# 2.3 CNPG Cluster
-cnpg_dependency = [cnpg_operator.manifest]
-if install_mode == "ssh":
-    cnpg_ready_check = command.remote.Command(
-        "cnpg-ready-check",
-        connection=command.remote.ConnectionArgs(
-            host=server_ip,
-            user=ssh_user,
-            private_key=ssh_private_key,
-        ),
-        create="sudo /bin/bash -c 'KUBECONFIG=/etc/rancher/rke2/rke2.yaml; KUBECTL=/var/lib/rancher/rke2/bin/kubectl; until $KUBECTL get ns cnpg-system --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-system namespace...\"; sleep 5; done; until $KUBECTL get deployment -n cnpg-system cnpg-controller-manager --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-controller-manager deployment...\"; sleep 5; done; $KUBECTL rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig $KUBECONFIG && sleep 10'",
-        opts=pulumi.ResourceOptions(depends_on=[cnpg_operator.manifest], parent=cnpg_operator)
-    )
-    cnpg_dependency = [cnpg_ready_check]
+# 2.3 StackGres Cluster (Postgres)
+# Note: StackGres Operator manages the CRDs. We verify it's ready simply by depending on the Helm release.
+# For production, we might add a readiness check for the CRDs, but Helm usually waits for deployment.
 
-cnpg_cluster = CnpgCluster(
-    resource_name="cnpg-cluster",
+stackgres_cluster = StackGresCluster(
+    resource_name="pg-cluster",
     kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    storage_class=cnpg_storage_class,
-    volume_size=cnpg_volume_size,
-    instances=cnpg_instances,
-    postgres_version=cnpg_pg_version,
-    database_name=cnpg_db_name,
-    app_username=cnpg_app_user,
-    app_password=cnpg_app_password,
-    superuser_password=cnpg_superuser_password,
-    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency)
+    namespace=pg_cluster_namespace,
+    postgres_version=pg_version,
+    instances=pg_instances,
+    storage_class=pg_storage_class,
+    storage_size=pg_volume_size,
+    # User/Pass are handled via StackGres defaults/secrets
+    opts=pulumi.ResourceOptions(depends_on=[stackgres_operator.release])
 )
 
 # 2.4 Monitoring (Observability)
-cnpg_monitoring = CnpgMonitoring(
-    resource_name="cnpg-monitoring",
-    kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_operator])
-)
 
 tempo = TempoService(
     resource_name="tempo",
     kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace, 
+    namespace="monitoring",  # Standardize namespace for monitoring tools
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
@@ -236,14 +207,14 @@ otel_collector = OtelCollectorService(
     resource_name="otel-collector",
     kubernetes_provider=kubernetes_provider,
     tempo_endpoint="tempo:4317",
-    namespace=cnpg_namespace,
+    namespace="monitoring",
     opts=pulumi.ResourceOptions(depends_on=[tempo])
 )
 
 loki = LokiService(
     resource_name="loki",
     kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
+    namespace="monitoring",
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
@@ -251,7 +222,7 @@ promtail = PromtailService(
     resource_name="promtail",
     kubernetes_provider=kubernetes_provider,
     loki_endpoint=loki.service_url,
-    namespace=cnpg_namespace,
+    namespace="monitoring",
     opts=pulumi.ResourceOptions(depends_on=[loki])
 )
 
@@ -266,53 +237,25 @@ monitoring = MonitoringService(
     opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
 )
 
-# 2.5 MinIO
+# 2.5 MinIO (Backups - StackGres has its own backup config, but we keep MinIO for general storage)
 minio_api_domain = f"minio.{server_ip}.nip.io"
 minio_console_domain = f"minio-console.{server_ip}.nip.io"
 minio = MinioService(
     resource_name="minio-backup",
     kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    secret_name="backup-secret", 
+    namespace="storage",
+    secret_name="minio-creds", 
     api_domain=minio_api_domain,
     console_domain=minio_console_domain,
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster]) 
+    opts=pulumi.ResourceOptions(depends_on=system_ready) 
 )
 
-data_layer_ready = [redis, rabbitmq, cnpg_cluster]
+data_layer_ready = [redis, rabbitmq, stackgres_cluster]
 
 
-# --- LEVEL 3: Application Layer (PgBouncer, ArgoCD) ---
+# --- LEVEL 3: Application Layer (ArgoCD) ---
 
-# 3.1 PgBouncer
-pgbouncer_poolers = CnpgPgbouncer(
-    resource_name="cnpg-pgbouncer",
-    kubernetes_provider=kubernetes_provider,
-    cluster_namespace=cnpg_namespace,
-    cluster_name=cnpg_cluster.cluster_name,
-    app_secret_name=cnpg_cluster.app_secret_name,
-    database_name=cnpg_db_name,
-    replicas=cnpg_pooler_replicas,
-    max_client_conn=cnpg_pooler_max_conn,
-    default_pool_size=cnpg_pooler_default_size,
-    rw_node_port=30442,
-    ro_node_port=30443,
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
-)
-
-pgbouncer_hpa = CnpgPgbouncerHpa(
-    resource_name="cnpg-pgbouncer",
-    kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace,
-    rw_deployment=pgbouncer_poolers.rw_name,
-    ro_deployment=pgbouncer_poolers.ro_name,
-    min_replicas=hpa_min_replicas,
-    max_replicas=hpa_max_replicas,
-    target_active_connections=hpa_target_conns,
-    opts=pulumi.ResourceOptions(depends_on=[pgbouncer_poolers])
-)
-
-# 3.2 ArgoCD
+# 3.1 ArgoCD
 argocd_domain = f"argocd.{server_ip}.nip.io"
 argocd = ArgoCDService(
     resource_name="argocd-gitops",
@@ -337,12 +280,11 @@ export_argocd_info(argocd_domain, argocd.release.namespace)
 # Database
 export_redis_info(redis.url, server_ip)
 export_minio_info(minio.api_url, minio.console_url)
-export_postgres_cluster_info(cnpg_namespace, cnpg_app_user, cnpg_app_password, cnpg_db_name)
-export_pgbouncer_info(server_ip, cnpg_app_user, cnpg_app_password, cnpg_db_name)
+export_postgres_cluster_info(stackgres_cluster.namespace, stackgres_cluster.cluster_name, "superuser-password")
 
 # Monitoring
 export_monitoring_info(monitoring.url)
-export_otel_info(server_ip, cnpg_namespace)
+export_otel_info(server_ip, "monitoring")
 
 # Messaging
 export_rabbitmq_info(rabbitmq.url, server_ip)
