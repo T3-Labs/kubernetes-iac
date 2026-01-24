@@ -32,7 +32,7 @@ class StackGresOperator(pulumi.ComponentResource):
             },
             "grafana": {
                 "autoEmbed": enable_grafana,
-                "webHost": "grafana" # Adjust if monitoring stack is external
+                "webHost": "kube-prometheus-stack-grafana.monitoring.svc" # Adjust if monitoring stack is external
             }
         }
 
