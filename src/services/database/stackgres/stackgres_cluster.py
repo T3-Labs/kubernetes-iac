@@ -52,6 +52,24 @@ class StackGresCluster(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
+        # 1.1 SGInstanceProfile (Resource Limits)
+        # Create a profile with reduced resources for constrained environments
+        profile_name = f"{resource_name}-profile"
+        self.instance_profile = CustomResource(
+            f"{resource_name}-profile",
+            api_version="stackgres.io/v1",
+            kind="SGInstanceProfile",
+            metadata={
+                "name": profile_name,
+                "namespace": namespace
+            },
+            spec={
+                "cpu": "200m",
+                "memory": "512Mi"
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
         # 2. SGCluster (The Database Cluster)
         self.cluster = CustomResource(
             f"{resource_name}-sgcluster",
@@ -66,6 +84,7 @@ class StackGresCluster(pulumi.ComponentResource):
                     "version": postgres_version
                 },
                 "instances": instances,
+                "sgInstanceProfile": profile_name,
                 "pods": {
                     "persistentVolume": {
                         "size": storage_size,
@@ -78,19 +97,12 @@ class StackGresCluster(pulumi.ComponentResource):
                 # StackGres handles users/passwords differently (Secrets or SGDbOps), 
                 # but for initial setup we might rely on generated secrets or bootstrapping.
                 # StackGres generates a secret named <cluster-name>-superuser for the 'postgres' user.
-                # To create a custom user/db, we typically use SGScripts or bootstrap SQL.
-                # For simplicity here, we assume standard usage and verify admin access first.
-                
-                # We can inject a bootstrap script to create the DB and User if needed,
-                # but simpler is to use the superuser to manage it or assume StackGres default behavior.
-                # StackGres DOES NOT auto-create an arbitrary DB/User in the CR spec like CNPG does easily.
-                # It recommends using the Sidecar or an Job to init.
-                
-                # However, for this replacement to work 'drop-in', we ideally want that DB/User.
-                # Let's keep it simple: We will export the 'postgres' superuser credentials.
-                # Creating the specific 'appdb' and 'appuser' might be a manual step or a follow-up 'pulumi_command'.
             },
-            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[self.pooling_config])
+            opts=pulumi.ResourceOptions(
+                provider=kubernetes_provider, 
+                parent=self, 
+                depends_on=[self.pooling_config, self.instance_profile]
+            )
         )
 
         self.cluster_name = resource_name
