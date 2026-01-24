@@ -164,58 +164,13 @@ stackgres_operator = StackGresOperator(
 system_ready = [traefik, cert_manager, stackgres_operator]
 
 
-# --- LEVEL 2: Data Layer (Databases & Queues) ---
-
-# 2.1 Redis
-redis_domain = f"redis.{server_ip}.nip.io"
-redis = RedisService(
-    resource_name="redis-service",
-    kubernetes_provider=kubernetes_provider,
-    domain=redis_domain,
-    issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=system_ready)
-)
-
-# 2.2 RabbitMQ
-rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
-rabbitmq = RabbitMQService(
-    resource_name="rabbitmq-service",
-    kubernetes_provider=kubernetes_provider,
-    domain=rabbitmq_domain,
-    issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=system_ready)
-)
-
-# 2.3 StackGres Cluster (Postgres)
-# Create Namespace for the database cluster
-from pulumi_kubernetes.core.v1 import Namespace
-
-pg_namespace_resource = Namespace(
-    "pg-namespace",
-    metadata={"name": pg_cluster_namespace},
-    opts=pulumi.ResourceOptions(provider=kubernetes_provider)
-)
-
-stackgres_cluster = StackGresCluster(
-    resource_name="pg-cluster",
-    kubernetes_provider=kubernetes_provider,
-    namespace=pg_cluster_namespace,
-    postgres_version=pg_version,
-    instances=pg_instances,
-    storage_class=pg_storage_class,
-    storage_size=pg_volume_size,
-    # User/Pass are handled via StackGres defaults/secrets
-    opts=pulumi.ResourceOptions(
-        depends_on=[stackgres_operator.release, pg_namespace_resource]
-    )
-)
-
-# 2.4 Monitoring (Observability)
+# --- LEVEL 2: Observability (Monitoring & Logging) ---
+# Monitoring comes before Data Layer because databases often need ServiceMonitors/PodMonitors (CRDs)
 
 tempo = TempoService(
     resource_name="tempo",
     kubernetes_provider=kubernetes_provider,
-    namespace="monitoring",  # Standardize namespace for monitoring tools
+    namespace="monitoring",
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
@@ -253,7 +208,56 @@ monitoring = MonitoringService(
     opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
 )
 
-# 2.5 MinIO (Backups - StackGres has its own backup config, but we keep MinIO for general storage)
+observability_ready = [monitoring]
+
+
+# --- LEVEL 3: Data Layer (Databases & Queues) ---
+
+# 3.1 Redis
+redis_domain = f"redis.{server_ip}.nip.io"
+redis = RedisService(
+    resource_name="redis-service",
+    kubernetes_provider=kubernetes_provider,
+    domain=redis_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+# 3.2 RabbitMQ (Requires Monitoring due to ServiceMonitor)
+rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
+rabbitmq = RabbitMQService(
+    resource_name="rabbitmq-service",
+    kubernetes_provider=kubernetes_provider,
+    domain=rabbitmq_domain,
+    issuer_name=cert_manager.active_issuer_name,
+    opts=pulumi.ResourceOptions(depends_on=system_ready + observability_ready)
+)
+
+# 3.3 StackGres Cluster (Postgres)
+# Create Namespace for the database cluster
+from pulumi_kubernetes.core.v1 import Namespace
+
+pg_namespace_resource = Namespace(
+    "pg-namespace",
+    metadata={"name": pg_cluster_namespace},
+    opts=pulumi.ResourceOptions(provider=kubernetes_provider)
+)
+
+stackgres_cluster = StackGresCluster(
+    resource_name="pg-cluster",
+    kubernetes_provider=kubernetes_provider,
+    namespace=pg_cluster_namespace,
+    postgres_version=pg_version,
+    instances=pg_instances,
+    storage_class=pg_storage_class,
+    storage_size=pg_volume_size,
+    # User/Pass are handled via StackGres defaults/secrets
+    opts=pulumi.ResourceOptions(
+        depends_on=[stackgres_operator.release, pg_namespace_resource]
+    )
+)
+
+# 3.4 MinIO (Backups - StackGres has its own backup config, but we keep MinIO for general storage)
 # MinIO creates PrometheusRules, so it MUST wait for Monitoring stack (which installs Prometheus Operator CRDs)
 minio_namespace = "storage"
 minio_namespace_resource = Namespace(
@@ -277,7 +281,7 @@ minio = MinioService(
 data_layer_ready = [redis, rabbitmq, stackgres_cluster]
 
 
-# --- LEVEL 3: Application Layer (ArgoCD) ---
+# --- LEVEL 4: Application Layer (ArgoCD) ---
 
 # 3.1 ArgoCD
 argocd_domain = f"argocd.{server_ip}.nip.io"
