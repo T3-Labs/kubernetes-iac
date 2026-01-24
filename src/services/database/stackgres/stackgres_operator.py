@@ -17,6 +17,8 @@ class StackGresOperator(pulumi.ComponentResource):
         enable_admin_ui: bool = True,
         enable_grafana: bool = True,
         admin_ingress_domain: Optional[str] = None,
+        admin_user: str = "admin",
+        admin_password: Optional[str] = "admin123",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         super().__init__('custom:services:StackGresOperator', resource_name, None, opts)
@@ -36,6 +38,12 @@ class StackGresOperator(pulumi.ComponentResource):
                 "webHost": "kube-prometheus-stack-grafana.monitoring.svc" # Adjust if monitoring stack is external
             }
         }
+
+        if admin_password:
+            default_values["authentication"] = {
+                "user": admin_user,
+                "password": admin_password
+            }
 
         self.release = Release(
             f"{resource_name}-release",

@@ -163,11 +163,18 @@ cert_manager = CertManagerService(
 # 1.4 StackGres Operator
 # 1.4 StackGres Operator
 stackgres_domain = f"stackgres.{server_ip}.nip.io"
+# Default password as requested by user
+stackgres_password = config.get_secret("stackgres_admin_password")
+if not stackgres_password:
+    stackgres_password = pulumi.Output.secret("6ce6-f365-438d-9c8")
+
 stackgres_operator = StackGresOperator(
     resource_name="stackgres-operator",
     kubernetes_provider=kubernetes_provider,
     namespace=stackgres_namespace,
     admin_ingress_domain=stackgres_domain,
+    admin_user="admin",
+    admin_password=stackgres_password,
     opts=pulumi.ResourceOptions(depends_on=[cluster])
 )
 
