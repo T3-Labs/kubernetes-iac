@@ -247,16 +247,23 @@ monitoring = MonitoringService(
 
 # 2.5 MinIO (Backups - StackGres has its own backup config, but we keep MinIO for general storage)
 # MinIO creates PrometheusRules, so it MUST wait for Monitoring stack (which installs Prometheus Operator CRDs)
+minio_namespace = "storage"
+minio_namespace_resource = Namespace(
+    "minio-namespace",
+    metadata={"name": minio_namespace},
+    opts=pulumi.ResourceOptions(provider=kubernetes_provider)
+)
+
 minio_api_domain = f"minio.{server_ip}.nip.io"
 minio_console_domain = f"minio-console.{server_ip}.nip.io"
 minio = MinioService(
     resource_name="minio-backup",
     kubernetes_provider=kubernetes_provider,
-    namespace="storage",
+    namespace=minio_namespace,
     secret_name="minio-creds", 
     api_domain=minio_api_domain,
     console_domain=minio_console_domain,
-    opts=pulumi.ResourceOptions(depends_on=[monitoring]) 
+    opts=pulumi.ResourceOptions(depends_on=[monitoring, minio_namespace_resource]) 
 )
 
 data_layer_ready = [redis, rabbitmq, stackgres_cluster]
