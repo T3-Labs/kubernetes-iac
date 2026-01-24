@@ -9,7 +9,7 @@ def export_minio_info(api_url, console_url):
     pulumi.export("minio_api_url", api_url)
     pulumi.export("minio_console_url", console_url)
 
-def export_postgres_cluster_info(namespace, cluster_name, superuser_password_secret_name):
+def export_postgres_cluster_info(namespace, cluster_name, superuser_password_secret_name, admin_url=None):
     # StackGres Services
     # RW: <cluster_name>
     # RO: <cluster_name>-replicas
@@ -39,7 +39,9 @@ def export_postgres_cluster_info(namespace, cluster_name, superuser_password_sec
     pulumi.export("postgres_username", "postgres")
 
     # StackGres Admin UI
-    # Usually forwarded or via Ingress if configured. 
-    # If using kubectl port-forward: 
-    pulumi.export("stackgres_admin_ui_cmd", "kubectl port-forward -n stackgres svc/stackgres-restapi 443:9443")
+    if admin_url:
+        pulumi.export("stackgres_admin_ui_url", admin_url)
+
+    # If using kubectl port-forward (Corrected mapping local 9443 to remote 443):
+    pulumi.export("stackgres_admin_ui_cmd", "kubectl port-forward -n stackgres svc/stackgres-restapi 9443:443")
 

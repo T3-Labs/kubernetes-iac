@@ -16,6 +16,7 @@ class StackGresOperator(pulumi.ComponentResource):
         version: str = "1.18.3", # Updated to support newer K8s versions
         enable_admin_ui: bool = True,
         enable_grafana: bool = True,
+        admin_ingress_domain: Optional[str] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         super().__init__('custom:services:StackGresOperator', resource_name, None, opts)
@@ -53,7 +54,56 @@ class StackGresOperator(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
+        
+        # Expose Admin UI via Ingress if domain is provided
+        if admin_ingress_domain:
+            from pulumi_kubernetes.networking.v1 import Ingress, IngressSpecArgs, IngressRuleArgs, HTTPIngressRuleValueArgs, HTTPIngressPathArgs, IngressBackendArgs, IngressServiceBackendArgs, ServiceBackendPortArgs
+            from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
+
+            self.ingress = Ingress(
+                f"{resource_name}-ingress",
+                metadata=ObjectMetaArgs(
+                    name="stackgres-admin-ingress",
+                    namespace=namespace,
+                    annotations={
+                        "kubernetes.io/ingress.class": "traefik",
+                        "cert-manager.io/cluster-issuer": "letsencrypt-production",
+                        # StackGres Admin UI runs on HTTPS (443) internally, so we need to tell Traefik to talk HTTPS to the backend
+                        "traefik.ingress.kubernetes.io/service.serversscheme": "https"
+                    }
+                ),
+                spec=IngressSpecArgs(
+                    rules=[IngressRuleArgs(
+                        host=admin_ingress_domain,
+                        http=HTTPIngressRuleValueArgs(
+                            paths=[HTTPIngressPathArgs(
+                                path="/",
+                                path_type="Prefix",
+                                backend=IngressBackendArgs(
+                                    service=IngressServiceBackendArgs(
+                                        name="stackgres-restapi",
+                                        port=ServiceBackendPortArgs(
+                                            number=443
+                                        )
+                                    )
+                                )
+                            )]
+                        )
+                    )],
+                    tls=[{
+                        "hosts": [admin_ingress_domain],
+                        "secretName": "stackgres-admin-tls"
+                    }]
+                ),
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[self.release])
+            )
+            self.admin_url = f"https://{admin_ingress_domain}"
+        else:
+            self.admin_url = None
+
         self.register_outputs({
             "namespace": namespace,
-            "release_name": self.release.name
+            "release_name": self.release.name,
+            "admin_url": self.admin_url
         })
+

@@ -161,10 +161,13 @@ cert_manager = CertManagerService(
 )
 
 # 1.4 StackGres Operator
+# 1.4 StackGres Operator
+stackgres_domain = f"stackgres.{server_ip}.nip.io"
 stackgres_operator = StackGresOperator(
     resource_name="stackgres-operator",
     kubernetes_provider=kubernetes_provider,
     namespace=stackgres_namespace,
+    admin_ingress_domain=stackgres_domain,
     opts=pulumi.ResourceOptions(depends_on=[cluster])
 )
 
@@ -330,7 +333,7 @@ export_argocd_info(argocd_domain, argocd.release.namespace)
 # Database
 export_redis_info(redis.insight_url, server_ip)
 export_minio_info(minio.api_url, minio.console_url)
-export_postgres_cluster_info(stackgres_cluster.namespace, stackgres_cluster.cluster_name, "superuser-password")
+export_postgres_cluster_info(stackgres_cluster.namespace, stackgres_cluster.cluster_name, "superuser-password", stackgres_operator.admin_url)
 
 # Monitoring
 export_monitoring_info(monitoring.url)
