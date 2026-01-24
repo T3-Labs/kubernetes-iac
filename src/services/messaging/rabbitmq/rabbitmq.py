@@ -1,12 +1,47 @@
 import pulumi
-from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
 from pulumi_kubernetes import Provider
+from pulumi_kubernetes.yaml.v2 import ConfigFile
+from pulumi_kubernetes.apiextensions import CustomResource
+from pulumi_kubernetes.core.v1 import ConfigMap, Service, Secret
+from pulumi_kubernetes.networking.v1 import Ingress, IngressSpecArgs, IngressRuleArgs, HTTPIngressRuleValueArgs, HTTPIngressPathArgs, IngressBackendArgs, IngressServiceBackendArgs, ServiceBackendPortArgs
+from pulumi_kubernetes.meta.v1 import ObjectMetaArgs
 from typing import Optional
+import json
 
 
-class RabbitMQService(pulumi.ComponentResource):
+class RabbitMQOperator(pulumi.ComponentResource):
     """
-    Deploys RabbitMQ (Bitnami) for message brokering.
+    Installs the RabbitMQ Cluster Operator from the official manifest.
+    """
+
+    def __init__(
+        self,
+        resource_name: str,
+        kubernetes_provider: Provider,
+        opts: Optional[pulumi.ResourceOptions] = None
+    ) -> None:
+        """
+        Initializes the RabbitMQ Cluster Operator installation.
+
+        Args:
+            resource_name: The unique name for this resource.
+            kubernetes_provider: The Pulumi Kubernetes provider instance.
+            opts: Additional Pulumi resource options.
+        """
+        super().__init__('custom:services:RabbitMQOperator', resource_name, None, opts)
+
+        self.manifest = ConfigFile(
+            f"{resource_name}-manifest",
+            file="https://github.com/rabbitmq/cluster-operator/releases/latest/download/cluster-operator.yml",
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        self.register_outputs({})
+
+
+class RabbitMQCluster(pulumi.ComponentResource):
+    """
+    Deploys a RabbitMQ cluster using the RabbitMQ Cluster Operator CRD.
     """
 
     def __init__(
@@ -15,111 +50,290 @@ class RabbitMQService(pulumi.ComponentResource):
         kubernetes_provider: Provider,
         namespace: str = "rabbitmq",
         domain: str = "rabbitmq.local",
+        image: str = "rabbitmq:4.1.8-management",
+        storage_class: str = "local-path",
+        storage_size: str = "8Gi",
+        replicas: int = 1,
         issuer_name: str = "letsencrypt-production",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
-        Initializes RabbitMQ deployment.
+        Initializes RabbitMQ cluster deployment via Operator CRD.
 
         Args:
             resource_name: The unique name for this resource.
             kubernetes_provider: The Pulumi Kubernetes provider instance.
-            namespace: Kubernetes namespace.
+            namespace: Kubernetes namespace for the cluster.
             domain: Domain name for RabbitMQ Management Ingress.
-            issuer_name: ClusterIssuer name to request TLS certificates.
+            image: RabbitMQ Docker image to use.
+            storage_class: StorageClass for persistence.
+            storage_size: Size of the persistent volume.
+            replicas: Number of RabbitMQ replicas.
+            issuer_name: ClusterIssuer name for TLS certificates.
             opts: Additional Pulumi resource options.
         """
-        super().__init__('custom:services:RabbitMQService', resource_name, None, opts)
+        super().__init__('custom:services:RabbitMQCluster', resource_name, None, opts)
 
-        rabbitmq_values = {
-            "replicaCount": 1, 
-            "image": {
-                "registry": "docker.io",
-                "repository": "rabbitmq",
-                "tag": "4.1.8-management",
-                "pullPolicy": "IfNotPresent"
-            },
-            # "podAnnotations": { "force-update": "3" }, # Force update again
-            "auth": {
-                "username": "user",
-                "password": "password",
-                "erlangCookie": "secretcookie"
-            },
-            "persistence": {
-                "enabled": True,
-                "storageClass": "local-path",
-                "size": "8Gi"
-            },
-            # Remove extraPlugins to avoid Bitnami Init Container crash
-            # "extraPlugins": "rabbitmq_management rabbitmq_prometheus",
-            "extraEnvVars": [
-                { "name": "RABBITMQ_PLUGINS", "value": "rabbitmq_management,rabbitmq_prometheus" }
-            ],
-            "service": {
-                "type": "NodePort",
-                "nodePorts": {
-                    "amqp": 30672,
-                    "dist": 32525,
-                    "manager": 31672
-                }
-            },
-            "metrics": {
-                "enabled": True,
-                "plugins": "rabbitmq_prometheus",
-                "serviceMonitor": {
-                    "enabled": True, # Setup ServiceMonitor for Prometheus Operator
-                    "additionalLabels": {
-                         "release": "kube-prometheus-stack" # Ensure it matches Prometheus selector
-                    }
-                }
-            },
-            "ingress": {
-                "enabled": True,
-                "hostname": domain,
-                "path": "/",
-                "pathType": "Prefix",
-                "ingressClassName": "traefik-ingress-release",
-                "servicePort": 15672,
-                "annotations": {
-                    "traefik.ingress.kubernetes.io/router.entrypoints": "web",
-                    "pulumi.com/skipAwait": "true",
-                }
-            },
-            "livenessProbe": {
-                "enabled": True,
-                "initialDelaySeconds": 120,
-                "failureThreshold": 6
-            },
-            "readinessProbe": {
-                "enabled": True,
-                "initialDelaySeconds": 60,
-                "failureThreshold": 6
-            },
-            # Explicitly enable management plugin (though chart usually does it by default)
-            # "extraPlugins": "rabbitmq_management rabbitmq_prometheus" 
-        }
+        cluster_name = "rabbitmq-cluster"
 
-        self.release = Release(
-            f"{resource_name}-chart",
-            args=ReleaseArgs(
-                name="rabbitmq",
-                chart="rabbitmq",
-                repository_opts=RepositoryOptsArgs(
-                    repo="https://charts.bitnami.com/bitnami"
-                ),
+        self.cluster = CustomResource(
+            f"{resource_name}-cluster",
+            api_version="rabbitmq.com/v1beta1",
+            kind="RabbitmqCluster",
+            metadata=ObjectMetaArgs(
+                name=cluster_name,
+                namespace=namespace
+            ),
+            spec={
+                "replicas": replicas,
+                "image": image,
+                "persistence": {
+                    "storageClassName": storage_class,
+                    "storage": storage_size
+                },
+                "service": {
+                    "type": "NodePort"
+                },
+                "rabbitmq": {
+                    "additionalPlugins": []
+                }
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        self.ingress = Ingress(
+            f"{resource_name}-ingress",
+            metadata=ObjectMetaArgs(
+                name=f"{cluster_name}-ingress",
                 namespace=namespace,
-                create_namespace=True,
-                values=rabbitmq_values,
-                timeout=1800,
-                skip_await=True,  # Don't wait for full rollout
+                annotations={
+                    "traefik.ingress.kubernetes.io/router.entrypoints": "web",
+                    "pulumi.com/skipAwait": "true"
+                }
+            ),
+            spec=IngressSpecArgs(
+                ingress_class_name="traefik-ingress-release",
+                rules=[
+                    IngressRuleArgs(
+                        host=domain,
+                        http=HTTPIngressRuleValueArgs(
+                            paths=[
+                                HTTPIngressPathArgs(
+                                    path="/",
+                                    path_type="Prefix",
+                                    backend=IngressBackendArgs(
+                                        service=IngressServiceBackendArgs(
+                                            name=cluster_name,
+                                            port=ServiceBackendPortArgs(number=15672)
+                                        )
+                                    )
+                                )
+                            ]
+                        )
+                    )
+                ]
             ),
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
+        self.service_monitor = CustomResource(
+            f"{resource_name}-monitor",
+            api_version="monitoring.coreos.com/v1",
+            kind="ServiceMonitor",
+            metadata=ObjectMetaArgs(
+                name=f"{cluster_name}-monitor",
+                namespace=namespace,
+                labels={
+                    "release": "kube-prometheus-stack"
+                }
+            ),
+            spec={
+                "selector": {
+                    "matchLabels": {
+                        "app.kubernetes.io/name": cluster_name
+                    }
+                },
+                "endpoints": [
+                    {
+                        "port": "prometheus",
+                        "interval": "15s"
+                    }
+                ],
+                "namespaceSelector": {
+                    "matchNames": [namespace]
+                }
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        dashboard_json = self._get_rabbitmq_dashboard_json()
+        self.dashboard_configmap = ConfigMap(
+            f"{resource_name}-dashboard",
+            metadata=ObjectMetaArgs(
+                name="rabbitmq-overview-dashboard",
+                namespace="monitoring",
+                labels={
+                    "grafana_dashboard": "1"
+                }
+            ),
+            data={
+                "rabbitmq-overview.json": dashboard_json
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
         self.url = pulumi.Output.from_input(domain).apply(lambda d: f"http://{d}")
-        self.amqp_url = pulumi.Output.from_input("amqp://user:password@<NODE_IP>:30672")
+        self.amqp_service = pulumi.Output.from_input(f"{cluster_name}.{namespace}.svc.cluster.local")
+        self.credentials_secret = pulumi.Output.from_input(f"{cluster_name}-default-user")
 
         self.register_outputs({
             "management_url": self.url,
-            "amqp_url": self.amqp_url
+            "amqp_service": self.amqp_service,
+            "credentials_secret": self.credentials_secret
         })
+
+    def _get_rabbitmq_dashboard_json(self) -> str:
+        """
+        Returns a simplified RabbitMQ overview dashboard JSON for Grafana.
+        """
+        dashboard = {
+            "annotations": {"list": []},
+            "editable": True,
+            "fiscalYearStartMonth": 0,
+            "graphTooltip": 0,
+            "id": None,
+            "links": [],
+            "liveNow": False,
+            "panels": [
+                {
+                    "datasource": {"type": "prometheus", "uid": "${datasource}"},
+                    "fieldConfig": {
+                        "defaults": {"unit": "short"},
+                        "overrides": []
+                    },
+                    "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+                    "id": 1,
+                    "options": {},
+                    "targets": [
+                        {
+                            "expr": "rabbitmq_connections",
+                            "legendFormat": "Connections",
+                            "refId": "A"
+                        }
+                    ],
+                    "title": "Connections",
+                    "type": "stat"
+                },
+                {
+                    "datasource": {"type": "prometheus", "uid": "${datasource}"},
+                    "fieldConfig": {
+                        "defaults": {"unit": "short"},
+                        "overrides": []
+                    },
+                    "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+                    "id": 2,
+                    "options": {},
+                    "targets": [
+                        {
+                            "expr": "rabbitmq_queues",
+                            "legendFormat": "Queues",
+                            "refId": "A"
+                        }
+                    ],
+                    "title": "Queues",
+                    "type": "stat"
+                },
+                {
+                    "datasource": {"type": "prometheus", "uid": "${datasource}"},
+                    "fieldConfig": {
+                        "defaults": {"unit": "short"},
+                        "overrides": []
+                    },
+                    "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8},
+                    "id": 3,
+                    "options": {"legend": {"displayMode": "list"}},
+                    "targets": [
+                        {
+                            "expr": "rate(rabbitmq_global_messages_received_total[5m])",
+                            "legendFormat": "Messages Received/s",
+                            "refId": "A"
+                        },
+                        {
+                            "expr": "rate(rabbitmq_global_messages_delivered_total[5m])",
+                            "legendFormat": "Messages Delivered/s",
+                            "refId": "B"
+                        }
+                    ],
+                    "title": "Message Throughput",
+                    "type": "timeseries"
+                },
+                {
+                    "datasource": {"type": "prometheus", "uid": "${datasource}"},
+                    "fieldConfig": {
+                        "defaults": {"unit": "bytes"},
+                        "overrides": []
+                    },
+                    "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+                    "id": 4,
+                    "options": {},
+                    "targets": [
+                        {
+                            "expr": "rabbitmq_process_resident_memory_bytes",
+                            "legendFormat": "Memory",
+                            "refId": "A"
+                        }
+                    ],
+                    "title": "Memory Usage",
+                    "type": "stat"
+                },
+                {
+                    "datasource": {"type": "prometheus", "uid": "${datasource}"},
+                    "fieldConfig": {
+                        "defaults": {"unit": "bytes"},
+                        "overrides": []
+                    },
+                    "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+                    "id": 5,
+                    "options": {},
+                    "targets": [
+                        {
+                            "expr": "rabbitmq_disk_space_available_bytes",
+                            "legendFormat": "Disk Available",
+                            "refId": "A"
+                        }
+                    ],
+                    "title": "Disk Space Available",
+                    "type": "stat"
+                }
+            ],
+            "refresh": "10s",
+            "schemaVersion": 38,
+            "style": "dark",
+            "tags": ["rabbitmq", "messaging"],
+            "templating": {
+                "list": [
+                    {
+                        "current": {"selected": False, "text": "Prometheus", "value": "prometheus"},
+                        "hide": 0,
+                        "includeAll": False,
+                        "label": "Datasource",
+                        "multi": False,
+                        "name": "datasource",
+                        "options": [],
+                        "query": "prometheus",
+                        "refresh": 1,
+                        "regex": "",
+                        "skipUrlSync": False,
+                        "type": "datasource"
+                    }
+                ]
+            },
+            "time": {"from": "now-1h", "to": "now"},
+            "timepicker": {},
+            "timezone": "",
+            "title": "RabbitMQ Overview",
+            "uid": "rabbitmq-overview",
+            "version": 1,
+            "weekStart": ""
+        }
+        return json.dumps(dashboard, indent=2)

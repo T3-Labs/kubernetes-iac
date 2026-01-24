@@ -24,7 +24,7 @@ from src.services.observability.otel_collector.otel_collector import OtelCollect
 from src.services.observability.loki.loki import LokiService
 from src.services.observability.promtail.promtail import PromtailService
 
-from src.services.messaging.rabbitmq.rabbitmq import RabbitMQService
+from src.services.messaging.rabbitmq.rabbitmq import RabbitMQOperator, RabbitMQCluster
 from src.services.gitops.argocd.argocd import ArgoCDService
 
 # --- Export Module Imports ---
@@ -223,14 +223,21 @@ redis = RedisService(
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
-# 3.2 RabbitMQ (Requires Monitoring due to ServiceMonitor)
-rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
-rabbitmq = RabbitMQService(
-    resource_name="rabbitmq-service",
+# 3.2 RabbitMQ Operator & Cluster
+rabbitmq_operator = RabbitMQOperator(
+    resource_name="rabbitmq-operator",
     kubernetes_provider=kubernetes_provider,
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+rabbitmq_domain = f"rabbitmq.{server_ip}.nip.io"
+rabbitmq = RabbitMQCluster(
+    resource_name="rabbitmq-cluster",
+    kubernetes_provider=kubernetes_provider,
+    namespace="rabbitmq",
     domain=rabbitmq_domain,
     issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=system_ready + observability_ready)
+    opts=pulumi.ResourceOptions(depends_on=[rabbitmq_operator] + observability_ready)
 )
 
 # 3.3 StackGres Cluster (Postgres)
