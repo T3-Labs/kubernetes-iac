@@ -32,13 +32,16 @@ class RabbitMQService(pulumi.ComponentResource):
         super().__init__('custom:services:RabbitMQService', resource_name, None, opts)
 
         rabbitmq_values = {
+            "replicaCount": 1, 
             "auth": {
                 "username": "user",
                 "password": "password",
                 "erlangCookie": "secretcookie"
             },
             "persistence": {
-                "enabled": False
+                "enabled": True,
+                "storageClass": "local-path",
+                "size": "8Gi"
             },
             "service": {
                 "type": "NodePort",
@@ -46,6 +49,16 @@ class RabbitMQService(pulumi.ComponentResource):
                     "amqp": 30672,
                     "dist": 32525,
                     "manager": 31672
+                }
+            },
+            "metrics": {
+                "enabled": True,
+                "plugins": "rabbitmq_prometheus",
+                "serviceMonitor": {
+                    "enabled": True, # Setup ServiceMonitor for Prometheus Operator
+                    "additionalLabels": {
+                         "release": "kube-prometheus-stack" # Ensure it matches Prometheus selector
+                    }
                 }
             },
             "ingress": {
@@ -59,7 +72,19 @@ class RabbitMQService(pulumi.ComponentResource):
                     "traefik.ingress.kubernetes.io/router.entrypoints": "web",
                     "pulumi.com/skipAwait": "true",
                 }
-            }
+            },
+            "livenessProbe": {
+                "enabled": True,
+                "initialDelaySeconds": 120,
+                "failureThreshold": 6
+            },
+            "readinessProbe": {
+                "enabled": True,
+                "initialDelaySeconds": 60,
+                "failureThreshold": 6
+            },
+            # Explicitly enable management plugin (though chart usually does it by default)
+            "extraPlugins": "rabbitmq_management rabbitmq_prometheus" 
         }
 
         self.release = Release(
