@@ -61,6 +61,7 @@ if install_mode == "local":
     server_ip = config.get("server_ip") or os.getenv("SERVER_IP") or "127.0.0.1"
     ssh_user = None
     ssh_private_key = None
+    ssh_passphrase = None
 else:
     server_ip = config.get("server_ip") or os.getenv("SERVER_IP")
     if not server_ip:
@@ -78,6 +79,10 @@ else:
         if not ssh_key_env:
             raise ValueError("Missing 'ssh_private_key'. Set it via 'pulumi config set --secret ssh_private_key ...' or export SSH_PRIVATE_KEY=...")
         ssh_private_key = pulumi.Output.secret(ssh_key_env).apply(_validate_private_key)
+
+    ssh_passphrase = config.get_secret("ssh_passphrase")
+    if not ssh_passphrase:
+        ssh_passphrase = os.getenv("SSH_PASSPHRASE")
 
 network_mode = config.get("network_mode") or os.getenv("NETWORK_MODE") or "hostnetwork"
 metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE")
@@ -102,6 +107,7 @@ cluster = Rke2Cluster(
     server_ip=server_ip,
     ssh_user=ssh_user,
     ssh_private_key=ssh_private_key,
+    ssh_passphrase=ssh_passphrase,
     install_mode=install_mode,
 )
 

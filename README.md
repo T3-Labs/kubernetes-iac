@@ -39,7 +39,36 @@ O deploy é orquestrado em estágios rigorosos para garantir estabilidade:
 *   **Pulumi CLI**
 *   Acesso **SSH** ao servidor de destino (ou `sudo` local).
 
-### Instalação
+### Instalação Simplificada (Via Script)
+
+Se você não tem `make`, use o script `./deploy.sh`:
+
+1.  **Configure o Ambiente**:
+    Exporte as variáveis necessárias (ou adicione ao seu `.env`):
+    ```bash
+    export SERVER_IP="192.168.2.3"
+    export SSH_USER="andre"
+    export SSH_PRIVATE_KEY="$(cat ~/.ssh/id_rsa)"
+    export SSH_PASSPHRASE="sua_senha_aqui" # Opcional
+    ```
+
+2.  **Verifique a Conexão**:
+    ```bash
+    ./deploy.sh verify
+    # Se aparecer erro de permissão: chmod +x deploy.sh
+    ```
+
+3.  **Instale Dependências e Deploy**:
+    ```bash
+    ./deploy.sh install
+    ./deploy.sh deploy
+    ```
+
+### Instalação com Make (Opcional)
+
+Se preferir usar `make`:
+
+### Instalação Manual (Alternativa)
 
 1.  **Clone e Instale Dependências**:
     ```bash
@@ -47,12 +76,14 @@ O deploy é orquestrado em estágios rigorosos para garantir estabilidade:
     uv sync
     ```
 
-2.  **Configurar Variáveis**:
+2.  **Configurar Variáveis (Pulumi Config)**:
     ```bash
     pulumi config set install_mode ssh (ou local)
     pulumi config set server_ip 192.168.2.3
     pulumi config set ssh_user andre
     pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_rsa)"
+    # Se houver passphrase:
+    pulumi config set --secret ssh_passphrase "sua_senha"
     ```
 
 3.  **Deploy**:
@@ -116,6 +147,11 @@ Não é necessária configuração na aplicação!
 ---
 
 ## 🐛 Troubleshooting
+
+*   **Erro de SSH (Handshake Failed)**:
+    *   Execute `./deploy.sh verify` ou `make verify`.
+    *   O script verificará: conectividade, chave correta, e passphrase.
+    *   Se usar chave com passphrase, garanta que a variável `SSH_PASSPHRASE` ou config `ssh_passphrase` esteja definida.
 
 *   **Cluster Unreachable**: O script agora possui uma verificação de prontidão (`kubectl get nodes`) antes de liberar o acesso aos Providers. Se falhar, verifique se o serviço `rke2-server` subiu no host.
 *   **Certificados Pendentes**: Verifique os logs do Cert-Manager. O ambiente `letsencrypt-production` tem limites de taxa; use `letsencrypt-staging` para testes.

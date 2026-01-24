@@ -17,6 +17,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         server_ip: str,
         ssh_user: Optional[str],
         ssh_private_key: Optional[str],
+        ssh_passphrase: Optional[str] = None,
         install_mode: str = "ssh",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
@@ -28,6 +29,7 @@ class Rke2Cluster(pulumi.ComponentResource):
             server_ip: The IP address of the target server.
             ssh_user: The SSH user for authentication (ignored in local mode).
             ssh_private_key: The private SSH key content (ignored in local mode).
+            ssh_passphrase: The passphrase for the private key (optional).
             install_mode: "ssh" to run commands remotely, "local" to run on the current machine.
             opts: Additional Pulumi resource options.
         """
@@ -46,6 +48,7 @@ class Rke2Cluster(pulumi.ComponentResource):
                 host=server_ip,
                 user=ssh_user,
                 private_key=ssh_private_key,
+                private_key_password=ssh_passphrase,
             )
 
         self._create_rke2_config(resource_name)
