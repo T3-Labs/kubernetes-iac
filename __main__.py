@@ -11,7 +11,8 @@ from src.services.networking.traefik.traefik import TraefikIngress
 from src.services.networking.metallb.metallb import MetalLBService
 from src.services.networking.cert_manager.cert_manager import CertManagerService
 
-from src.services.database.redis.redis import RedisService
+from src.services.database.redis.redis_operator import RedisOperator
+from src.services.database.redis.redis_instance import RedisInstance
 from src.services.database.minio.minio_service import MinioService
 
 # StackGres Imports
@@ -213,14 +214,22 @@ observability_ready = [monitoring]
 
 # --- LEVEL 3: Data Layer (Databases & Queues) ---
 
-# 3.1 Redis
-redis_domain = f"redis.{server_ip}.nip.io"
-redis = RedisService(
-    resource_name="redis-service",
+# 3.1 Redis Operator & Instance
+redis_operator = RedisOperator(
+    resource_name="redis-operator",
     kubernetes_provider=kubernetes_provider,
-    domain=redis_domain,
-    issuer_name=cert_manager.active_issuer_name,
     opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+redis_domain = f"redis.{server_ip}.nip.io"
+redis = RedisInstance(
+    resource_name="redis-instance",
+    kubernetes_provider=kubernetes_provider,
+    namespace="redis",
+    instance_name="redis-standalone",
+    external_ip=server_ip,
+    redisinsight_domain=redis_domain,
+    opts=pulumi.ResourceOptions(depends_on=[redis_operator] + observability_ready)
 )
 
 # 3.2 RabbitMQ Operator & Cluster
@@ -313,7 +322,7 @@ export_traefik_info(server_ip)
 export_argocd_info(argocd_domain, argocd.release.namespace)
 
 # Database
-export_redis_info(redis.url, server_ip)
+export_redis_info(redis.insight_url, server_ip)
 export_minio_info(minio.api_url, minio.console_url)
 export_postgres_cluster_info(stackgres_cluster.namespace, stackgres_cluster.cluster_name, "superuser-password")
 
