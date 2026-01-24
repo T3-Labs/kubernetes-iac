@@ -13,7 +13,7 @@ class StackGresOperator(pulumi.ComponentResource):
         resource_name: str,
         kubernetes_provider: Provider,
         namespace: str = "stackgres",
-        version: str = "1.13.0", # Check for latest version if needed
+        version: str = "1.18.3", # Updated to support newer K8s versions
         enable_admin_ui: bool = True,
         enable_grafana: bool = True,
         opts: Optional[pulumi.ResourceOptions] = None
