@@ -111,6 +111,14 @@ kubernetes_provider = Provider(
 
 # --- LEVEL 1: System Layer (Networking & Core) ---
 
+# 1.0 Storage (Local Path Provisioner - Required for PVCs)
+from src.infrastructure.storage import LocalPathProvisioner
+local_path_provisioner = LocalPathProvisioner(
+    resource_name="local-path-storage",
+    kubernetes_provider=kubernetes_provider,
+    opts=pulumi.ResourceOptions(depends_on=[cluster])
+)
+
 # 1.1 MetalLB
 if network_mode == "metallb":
     if not metallb_ip_range_list:
@@ -123,9 +131,9 @@ if network_mode == "metallb":
         namespace="metallb-system",
         opts=pulumi.ResourceOptions(depends_on=[cluster])
     )
-    system_layer_deps = [cluster, metallb]
+    system_layer_deps = [cluster, metallb, local_path_provisioner]
 else:
-    system_layer_deps = [cluster]
+    system_layer_deps = [cluster, local_path_provisioner]
 
 # 1.2 Traefik
 traefik = TraefikIngress(
