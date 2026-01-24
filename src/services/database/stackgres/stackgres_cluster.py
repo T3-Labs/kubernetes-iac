@@ -70,6 +70,27 @@ class StackGresCluster(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
+        # 1.2 SGPostgresConfig (PostgreSQL Configuration)
+        # Required when not using Pooling or to define specific PG settings
+        pg_config_name = f"{resource_name}-pg-config"
+        self.postgres_config = CustomResource(
+            f"{resource_name}-pg-config",
+            api_version="stackgres.io/v1",
+            kind="SGPostgresConfig",
+            metadata={
+                "name": pg_config_name,
+                "namespace": namespace
+            },
+            spec={
+                "postgresVersion": postgres_version,
+                "postgresql.conf": {
+                    "shared_buffers": "64MB",
+                    "max_connections": "50"
+                }
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
         # 2. SGCluster (The Database Cluster)
         self.cluster = CustomResource(
             f"{resource_name}-sgcluster",
@@ -91,6 +112,9 @@ class StackGresCluster(pulumi.ComponentResource):
                         "storageClass": storage_class
                     }
                 },
+                "configurations": {
+                    "sgPostgresConfig": pg_config_name
+                },
                 # StackGres handles users/passwords differently (Secrets or SGDbOps), 
                 # but for initial setup we might rely on generated secrets or bootstrapping.
                 # StackGres generates a secret named <cluster-name>-superuser for the 'postgres' user.
@@ -98,7 +122,7 @@ class StackGresCluster(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(
                 provider=kubernetes_provider, 
                 parent=self, 
-                depends_on=[self.instance_profile]
+                depends_on=[self.instance_profile, self.postgres_config]
             )
         )
 
