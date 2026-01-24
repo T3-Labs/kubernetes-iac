@@ -64,8 +64,8 @@ class StackGresCluster(pulumi.ComponentResource):
                 "namespace": namespace
             },
             spec={
-                "cpu": "200m",
-                "memory": "512Mi"
+                "cpu": "100m",
+                "memory": "256Mi"
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
@@ -91,9 +91,6 @@ class StackGresCluster(pulumi.ComponentResource):
                         "storageClass": storage_class
                     }
                 },
-                "configurations": {
-                    "sgPoolingConfig": pooling_config_name # Enable Pooling for this cluster
-                },
                 # StackGres handles users/passwords differently (Secrets or SGDbOps), 
                 # but for initial setup we might rely on generated secrets or bootstrapping.
                 # StackGres generates a secret named <cluster-name>-superuser for the 'postgres' user.
@@ -101,7 +98,7 @@ class StackGresCluster(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(
                 provider=kubernetes_provider, 
                 parent=self, 
-                depends_on=[self.pooling_config, self.instance_profile]
+                depends_on=[self.instance_profile]
             )
         )
 
