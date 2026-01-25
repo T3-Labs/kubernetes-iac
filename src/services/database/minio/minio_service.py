@@ -316,5 +316,7 @@ class MinioService(pulumi.ComponentResource):
         self.register_outputs({
             "service_url": self.service_url,
             "api_url": self.api_url,
-            "console_url": self.console_url
+            "console_url": self.console_url,
+            "access_key": access_key.result,
+            "secret_key": secret_key.result
             })

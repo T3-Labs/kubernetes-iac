@@ -275,21 +275,7 @@ pg_namespace_resource = Namespace(
     opts=pulumi.ResourceOptions(provider=kubernetes_provider)
 )
 
-stackgres_cluster = StackGresCluster(
-    resource_name="pg-cluster",
-    kubernetes_provider=kubernetes_provider,
-    namespace=pg_cluster_namespace,
-    postgres_version=pg_version,
-    instances=pg_instances,
-    storage_class=pg_storage_class,
-    storage_size=pg_volume_size,
-    # User/Pass are handled via StackGres defaults/secrets
-    opts=pulumi.ResourceOptions(
-        depends_on=[stackgres_operator.release, pg_namespace_resource]
-    )
-)
-
-# 3.4 MinIO (Backups - StackGres has its own backup config, but we keep MinIO for general storage)
+# 3.4 MinIO (Moved up for Backup dependency)
 # MinIO creates PrometheusRules, so it MUST wait for Monitoring stack (which installs Prometheus Operator CRDs)
 minio_namespace = "storage"
 minio_namespace_resource = Namespace(
@@ -309,6 +295,26 @@ minio = MinioService(
     console_domain=minio_console_domain,
     opts=pulumi.ResourceOptions(depends_on=[monitoring, minio_namespace_resource]) 
 )
+
+stackgres_cluster = StackGresCluster(
+    resource_name="pg-cluster",
+    kubernetes_provider=kubernetes_provider,
+    namespace=pg_cluster_namespace,
+    postgres_version=pg_version,
+    instances=pg_instances,
+    storage_class=pg_storage_class,
+    storage_size=pg_volume_size,
+    # Backup Configuration
+    backups_enabled=True,
+    minio_endpoint="http://minio.storage.svc.cluster.local:9000",
+    minio_access_key=minio.access_key,
+    minio_secret_key=minio.secret_key,
+    opts=pulumi.ResourceOptions(
+        depends_on=[stackgres_operator.release, pg_namespace_resource, minio]
+    )
+)
+
+
 
 data_layer_ready = [redis, rabbitmq, stackgres_cluster]
 

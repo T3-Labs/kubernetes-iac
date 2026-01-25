@@ -21,6 +21,10 @@ class StackGresCluster(pulumi.ComponentResource):
         app_user: str = "appuser",
         app_password: str = "apppassword",
         admin_password: str = "postgrespassword",
+        backups_enabled: bool = False,
+        minio_endpoint: Optional[str] = None,
+        minio_access_key: Optional[pulumi.Output] = None,
+        minio_secret_key: Optional[pulumi.Output] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         super().__init__('custom:services:StackGresCluster', resource_name, None, opts)
@@ -91,16 +95,67 @@ class StackGresCluster(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
+        # 1.3 SGObjectStorage (Backups)
+        backup_config_list = []
+        if backups_enabled and minio_endpoint and minio_access_key and minio_secret_key:
+            from pulumi_kubernetes.core.v1 import Secret
+            
+            # Create Secret for MinIO credentials in StackGres namespace
+            backup_secret_name = "stackgres-backup-creds"
+            backup_secret = Secret(
+                f"{resource_name}-backup-secret",
+                metadata={
+                    "name": backup_secret_name,
+                    "namespace": namespace
+                },
+                string_data={
+                    "accessKeyId": minio_access_key,
+                    "secretAccessKey": minio_secret_key
+                },
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+            )
+
+            # Create SGObjectStorage resource
+            backup_storage_name = "minio-backup-storage"
+            self.object_storage = CustomResource(
+                f"{resource_name}-object-storage",
+                api_version="stackgres.io/v1",
+                kind="SGObjectStorage",
+                metadata={
+                    "name": backup_storage_name,
+                    "namespace": namespace
+                },
+                spec={
+                    "type": "s3Compatible",
+                    "s3Compatible": {
+                        "bucket": "stackgres-backups",
+                        "region": "us-east-1",
+                        "enablePathStyleAccess": True,
+                        "endpoint": minio_endpoint,
+                        "awsCredentials": {
+                            "secretKeySelect": {
+                                "name": backup_secret_name,
+                                "key": "secretAccessKey"
+                            },
+                            "accessKeyIdSelect": {
+                                "name": backup_secret_name,
+                                "key": "accessKeyId"
+                            }
+                        }
+                    }
+                },
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[backup_secret])
+            )
+            
+            # Configure backup path in SGCluster
+            backup_config_list.append({
+                "sgObjectStorage": backup_storage_name,
+                "cronSchedule": "0 */6 * * *", # Every 6 hours
+                "retention": 6 
+            })
+
         # 2. SGCluster (The Database Cluster)
-        self.cluster = CustomResource(
-            f"{resource_name}-sgcluster",
-            api_version="stackgres.io/v1",
-            kind="SGCluster",
-            metadata={
-                "name": resource_name,
-                "namespace": namespace
-            },
-            spec={
+        cluster_spec = {
                 "postgres": {
                     "version": postgres_version
                 },
@@ -114,11 +169,21 @@ class StackGresCluster(pulumi.ComponentResource):
                 },
                 "configurations": {
                     "sgPostgresConfig": pg_config_name
-                },
-                # StackGres handles users/passwords differently (Secrets or SGDbOps), 
-                # but for initial setup we might rely on generated secrets or bootstrapping.
-                # StackGres generates a secret named <cluster-name>-superuser for the 'postgres' user.
+                }
+            }
+        
+        if backup_config_list:
+             cluster_spec["configurations"]["backups"] = backup_config_list
+
+        self.cluster = CustomResource(
+            f"{resource_name}-sgcluster",
+            api_version="stackgres.io/v1",
+            kind="SGCluster",
+            metadata={
+                "name": resource_name,
+                "namespace": namespace
             },
+            spec=cluster_spec,
             opts=pulumi.ResourceOptions(
                 provider=kubernetes_provider, 
                 parent=self, 
