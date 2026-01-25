@@ -72,13 +72,18 @@ class StackGresOperator(pulumi.ComponentResource):
             # 1. Create a workaround Service that targets port 9080 (HTTP) on the pods.
             # This allows Traefik to speak plain HTTP to the backend, avoiding 400 Bad Request error
             # caused by Traefik sending HTTP to an HTTPS port (443->9443).
+            # User requested LoadBalancer access as well.
             self.http_service = Service(
                 f"{resource_name}-http-svc",
                 metadata=ObjectMetaArgs(
                     name="stackgres-restapi-http",
                     namespace=namespace,
+                    annotations={
+                        "pulumi.com/skipAwait": "true" # Bypass wait for LB IP if on-prem without MetalLB
+                    }
                 ),
                 spec=ServiceSpecArgs(
+                    type="LoadBalancer", # Expose via LoadBalancer as requested
                     ports=[
                         ServicePortArgs(
                             name="http",
@@ -102,6 +107,7 @@ class StackGresOperator(pulumi.ComponentResource):
                     annotations={
                         "kubernetes.io/ingress.class": "traefik",
                         "cert-manager.io/cluster-issuer": "letsencrypt-production",
+                        "pulumi.com/skipAwait": "true" # Fix Pulumi timeout on on-prem clusters where Ingress status isn't updated
                     }
                 ),
                 spec=IngressSpecArgs(
