@@ -1,4 +1,6 @@
 import os
+import json
+import base64
 import pulumi
 from pulumi_kubernetes import Provider
 import pulumi_command as command
@@ -10,6 +12,7 @@ from src.infrastructure.cluster import Rke2Cluster
 from src.services.networking.traefik.traefik import TraefikIngress
 from src.services.networking.metallb.metallb import MetalLBService
 from src.services.networking.cert_manager.cert_manager import CertManagerService
+from src.services.system.nvidia.gpu_operator import GpuOperator
 
 from src.services.database.redis.redis_operator import RedisOperator
 from src.services.database.redis.redis_instance import RedisInstance
@@ -24,6 +27,11 @@ from src.services.observability.tempo.tempo import TempoService
 from src.services.observability.otel_collector.otel_collector import OtelCollectorService
 from src.services.observability.loki.loki import LokiService
 from src.services.observability.promtail.promtail import PromtailService
+
+# GPU Starvation Observability
+from src.services.observability.gpu.dcgm import DCGMMonitor
+from src.services.observability.gpu.dashboards import GPUStarvationDashboard
+from src.services.observability.gpu.alerts import GPUStarvationAlerts
 
 from src.services.messaging.rabbitmq.rabbitmq import RabbitMQOperator, RabbitMQCluster
 from src.services.gitops.argocd.argocd import ArgoCDService
@@ -160,8 +168,30 @@ cert_manager = CertManagerService(
     opts=pulumi.ResourceOptions(depends_on=[traefik])
 )
 
-# 1.4 StackGres Operator
-# 1.4 StackGres Operator
+# 1.4 NVIDIA GPU Operator
+# First we deploy the DCGM Monitor (ConfigMaps) so we can inject them into the Operator
+dcgm_monitor = DCGMMonitor(
+    resource_name="dcgm-monitor",
+    kubernetes_provider=kubernetes_provider,
+    namespace="gpu-operator", # ConfigMap must be in same NS as Exporter
+    monitoring_namespace="monitoring",
+    opts=pulumi.ResourceOptions(depends_on=[cluster])
+)
+
+gpu_operator = GpuOperator(
+    resource_name="nvidia-gpu-operator",
+    kubernetes_provider=kubernetes_provider,
+    values={
+        "dcgmExporter": {
+            "config": {
+                "name": dcgm_monitor.config_map_name
+            }
+        }
+    },
+    opts=pulumi.ResourceOptions(depends_on=[cluster, dcgm_monitor])
+)
+
+# 1.5 StackGres Operator
 stackgres_domain = f"stackgres.{server_ip}.nip.io"
 # Default password as requested by user
 stackgres_password = config.get_secret("stackgres_admin_password")
@@ -222,7 +252,30 @@ monitoring = MonitoringService(
     issuer_name=cert_manager.active_issuer_name,
     tempo_url=tempo.service_url,
     loki_url=loki.service_url,
+    custom_values={
+        "grafana": {
+            "ingress": {
+                "ingressClassName": "traefik-ingress-release"
+            }
+        }
+    },
     opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
+)
+
+# 2.2 GPU Starvation Observability (Dashboards & Alerts)
+# Must wait for Monitoring (Prometheus/Grafana) to be ready
+gpu_dashboard = GPUStarvationDashboard(
+    resource_name="gpu-starvation-dashboard",
+    kubernetes_provider=kubernetes_provider,
+    namespace="monitoring",
+    opts=pulumi.ResourceOptions(depends_on=[monitoring])
+)
+
+gpu_alerts = GPUStarvationAlerts(
+    resource_name="gpu-starvation-alerts",
+    kubernetes_provider=kubernetes_provider,
+    namespace="monitoring",
+    opts=pulumi.ResourceOptions(depends_on=[monitoring])
 )
 
 observability_ready = [monitoring]
@@ -267,7 +320,7 @@ rabbitmq = RabbitMQCluster(
 
 # 3.3 StackGres Cluster (Postgres)
 # Create Namespace for the database cluster
-from pulumi_kubernetes.core.v1 import Namespace
+from pulumi_kubernetes.core.v1 import Namespace, Secret
 
 pg_namespace_resource = Namespace(
     "pg-namespace",
@@ -306,9 +359,9 @@ stackgres_cluster = StackGresCluster(
     storage_size=pg_volume_size,
     # Backup Configuration
     backups_enabled=True,
-    minio_endpoint="http://minio.storage.svc.cluster.local:9000",
-    minio_access_key=minio.access_key,
-    minio_secret_key=minio.secret_key,
+    # minio_endpoint="http://minio.storage.svc.cluster.local:9000",
+    # minio_access_key=minio.access_key,
+    # minio_secret_key=minio.secret_key,
     opts=pulumi.ResourceOptions(
         depends_on=[stackgres_operator.release, pg_namespace_resource, minio]
     )
@@ -322,6 +375,46 @@ data_layer_ready = [redis, rabbitmq, stackgres_cluster]
 # --- LEVEL 4: Application Layer (ArgoCD) ---
 
 # 3.1 ArgoCD
+gitops_repo_token = config.get_secret("gitops_repo_token")
+gitops_repo_url = "https://github.com/ShopGuard-AI/gitops"
+
+argocd_repositories = []
+if gitops_repo_token:
+    argocd_repositories.append({
+        "url": gitops_repo_url,
+        "username": "Rasantis",
+        "password": gitops_repo_token
+    })
+
+argocd_applications = []
+if gitops_repo_token:
+    argocd_applications.append({
+        "name": "shopguard-app",
+        "repoURL": gitops_repo_url,
+        "path": ".", # Assuming root of the repo
+        "destination": {
+            "server": "https://kubernetes.default.svc",
+            "namespace": "shopguard"
+        },
+        "syncPolicy": {
+            "automated": {
+                "prune": True,
+                "selfHeal": True
+            },
+            "syncOptions": [
+                "CreateNamespace=true"
+            ]
+        },
+        "ignoreDifferences": [
+            {
+                "group": "argoproj.io",
+                "kind": "ApplicationSet",
+                "name": "shopguard-appset",
+                "jsonPointers": ["/spec/template/spec/ignoreDifferences"]
+            }
+        ]
+    })
+
 argocd_domain = f"argocd.{server_ip}.nip.io"
 argocd = ArgoCDService(
     resource_name="argocd-gitops",
@@ -329,9 +422,75 @@ argocd = ArgoCDService(
     network_mode=network_mode,
     domain=argocd_domain,
     issuer_name=cert_manager.active_issuer_name,
+    repositories=argocd_repositories,
+    applications=argocd_applications,
+    custom_values={
+        "server": {
+            "ingress": {
+                "ingressClassName": "traefik-ingress-release"
+            }
+        }
+    },
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
+
+# --- Shared Secrets for ShopGuard Applications ---
+# These namespaces are used by the applications deployed via ArgoCD.
+# We pre-create them to inject the image pull secret.
+
+shopguard_app_namespaces = [
+    "shopguard",
+    "service-manager",
+    "stream-event-handler",
+    "streaming-server",
+    "triton",
+    "default"
+]
+
+
+
+if gitops_repo_token:
+    # Create the docker-registry secret data
+    def get_docker_config(token):
+        if not token:
+            return ""
+        auth = base64.b64encode(f"Rasantis:{token}".encode()).decode()
+        return json.dumps({
+            "auths": {
+                "ghcr.io": {
+                    "auth": auth
+                }
+            }
+        })
+
+    docker_config_json = gitops_repo_token.apply(get_docker_config)
+    
+    for ns in shopguard_app_namespaces:
+        secret_opts = pulumi.ResourceOptions(provider=kubernetes_provider)
+        
+        if ns != "default":
+            # Create Namespace
+            ns_resource = Namespace(
+                f"ns-{ns}",
+                metadata={"name": ns},
+                opts=pulumi.ResourceOptions(provider=kubernetes_provider)
+            )
+            secret_opts = pulumi.ResourceOptions(provider=kubernetes_provider, depends_on=[ns_resource])
+
+        # Create Secret
+        Secret(
+            f"ghcr-secret-{ns}",
+            metadata={
+                "name": "ghcr-secret",
+                "namespace": ns
+            },
+            type="kubernetes.io/dockerconfigjson",
+            string_data={
+                ".dockerconfigjson": docker_config_json
+            },
+            opts=secret_opts
+        )
 
 # --- EXPORTS ---
 
