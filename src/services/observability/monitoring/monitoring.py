@@ -1,4 +1,6 @@
 import pulumi
+import json
+import os
 from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
 from pulumi_kubernetes import Provider
 from typing import Optional, Dict, Any
@@ -38,12 +40,22 @@ class MonitoringService(pulumi.ComponentResource):
 
         grafana_admin_password = "adminpassword"  # Can be parameterized
 
+        # Load NVIDIA Dashboard JSON
+        dashboard_path = os.path.join(os.path.dirname(__file__), "nvidia_dashboard.json")
+        try:
+            with open(dashboard_path, "r") as f:
+                nvidia_dashboard_json = f.read()
+        except FileNotFoundError:
+            pulumi.log.warn(f"Dashboard file not found at {dashboard_path}")
+            nvidia_dashboard_json = "{}"
+
+
         default_values = {
             "grafana": {
                 "adminPassword": grafana_admin_password,
                 "ingress": {
                     "enabled": True,
-                    "ingressClassName": "traefik-ingress-release",
+                    "ingressClassName": "traefik",
                     "annotations": {
                         "traefik.ingress.kubernetes.io/router.entrypoints": "web"
                     },
@@ -99,10 +111,13 @@ class MonitoringService(pulumi.ComponentResource):
                             "revision": 24, # Latest stable revision often varies, but usually safe to pick a high one or omit. 24 is a guess, let's try 1 or omit revision to get latest? No, dashboard sidecar often needs revision. 13502 rev 24 is current as of late 2023. Let's try 29 (latest). Or 24. Let's go with 24.
                             "datasource": "Prometheus",
                             # Use inputs to manually map variables if sidecar detection fails
-                            # For dashboard 13502, it expects "DS_PROMETHEUS"
                             "inputs": {
                                 "DS_PROMETHEUS": "Prometheus" 
                             } 
+                        },
+                        "nvidia-dcgm": {
+                            "json": nvidia_dashboard_json,
+                            "datasource": "Prometheus"
                         }
                     }
                 }

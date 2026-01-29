@@ -1,7 +1,9 @@
 import pulumi
 from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
 from pulumi_kubernetes import Provider
-from typing import Optional, Dict, Any
+from pulumi_kubernetes.core.v1 import Secret
+from pulumi_kubernetes.apiextensions import CustomResource
+from typing import Optional, Dict, Any, List
 
 
 class ArgoCDService(pulumi.ComponentResource):
@@ -21,6 +23,8 @@ class ArgoCDService(pulumi.ComponentResource):
         domain: str = "argocd.localhost",
         issuer_name: str = "letsencrypt-production",
         custom_values: Optional[Dict[str, Any]] = None,
+        repositories: Optional[List[Dict[str, Any]]] = None,
+        applications: Optional[List[Dict[str, Any]]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -59,7 +63,7 @@ class ArgoCDService(pulumi.ComponentResource):
                 ],
                 "ingress": {
                     "enabled": True,
-                    "ingressClassName": "traefik-ingress-release",
+                    "ingressClassName": "traefik",
                     "annotations": {
                         "traefik.ingress.kubernetes.io/router.entrypoints": "web",
                         "traefik.ingress.kubernetes.io/service.serversscheme": "http",
@@ -105,6 +109,82 @@ class ArgoCDService(pulumi.ComponentResource):
             args=release_args,
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
+
+        if repositories:
+            for i, repo in enumerate(repositories):
+                repo_url = repo.get("url")
+                if not repo_url:
+                    continue
+                
+                # Sanitize name
+                safe_name = repo_url.split("/")[-1].replace(".git", "").lower()
+                
+                secret_data = {
+                    "type": "git",
+                    "url": repo_url,
+                }
+                
+                # Add optional credentials
+                for key in ["username", "password", "sshPrivateKey", "tlsClientCertData", "tlsClientKeyData"]:
+                    if key in repo:
+                        secret_data[key] = repo[key]
+
+                Secret(
+                    f"{resource_name}-repo-{safe_name}",
+                    metadata={
+                        "namespace": namespace,
+                        "labels": {
+                            "argocd.argoproj.io/secret-type": "repository"
+                        }
+                    },
+                    string_data=secret_data,
+                    opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+                )
+
+        if applications:
+            for app in applications:
+                app_name = app.get("name")
+                if not app_name:
+                    continue
+                
+                # Construct Application manifest
+                app_manifest = {
+                    "apiVersion": "argoproj.io/v1alpha1",
+                    "kind": "Application",
+                    "metadata": {
+                        "name": app_name,
+                        "namespace": namespace,  # Application CRD lives in argocd namespace
+                        "finalizers": ["resources-finalizer.argocd.argoproj.io"]
+                    },
+                    "spec": {
+                        "project": app.get("project", "default"),
+                        "source": {
+                            "repoURL": app.get("repoURL"),
+                            "path": app.get("path", "."),
+                            "targetRevision": app.get("targetRevision", "HEAD"),
+                            "kustomize": app.get("kustomize")
+                        },
+                        "destination": app.get("destination", {
+                            "server": "https://kubernetes.default.svc",
+                            "namespace": "default"
+                        }),
+                        "ignoreDifferences": app.get("ignoreDifferences", []),
+                        "syncPolicy": app.get("syncPolicy", {})
+                    }
+                }
+                
+                CustomResource(
+                    f"{resource_name}-app-{app_name}",
+                    api_version="argoproj.io/v1alpha1",
+                    kind="Application",
+                    metadata=app_manifest["metadata"],
+                    spec=app_manifest["spec"],
+                    opts=pulumi.ResourceOptions(
+                        provider=kubernetes_provider, 
+                        parent=self,
+                        depends_on=[self.release] # Wait for CRDs
+                    )
+                )
 
         self.register_outputs({
             'release_name': self.release.name,

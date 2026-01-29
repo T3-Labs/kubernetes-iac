@@ -78,12 +78,14 @@ Se preferir usar `make`:
 
 2.  **Configurar Variáveis (Pulumi Config)**:
     ```bash
+    pulumi config set install_mode local
     pulumi config set install_mode ssh (ou local)
     pulumi config set server_ip 34.122.172.108
     pulumi config set ssh_user andresjc2008
-    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_rsa)"
-    # Se houver passphrase:
-    pulumi config set --secret ssh_passphrase "sua_senha"
+    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_ed25519)"
+    pulumi config set --secret ssh_passphrase "shopguard"
+
+    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_ed25519)"
     ```
 
 3.  **Deploy**:

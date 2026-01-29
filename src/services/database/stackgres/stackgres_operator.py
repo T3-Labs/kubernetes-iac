@@ -79,8 +79,9 @@ class StackGresOperator(pulumi.ComponentResource):
                     name="stackgres-restapi-http",
                     namespace=namespace,
                     annotations={
-                        "pulumi.com/skipAwait": "true" # Bypass wait for LB IP if on-prem without MetalLB
-                    }
+                    "cert-manager.io/cluster-issuer": "letsencrypt-production",
+                    "pulumi.com/skipAwait": "true"
+                }
                 ),
                 spec=ServiceSpecArgs(
                     type="LoadBalancer", # Expose via LoadBalancer as requested

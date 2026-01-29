@@ -64,7 +64,7 @@ class TraefikIngress(pulumi.ComponentResource):
                     "exposedPort": 443,
                     "protocol": "TCP",
                     "http3": {"enabled": False},
-                    # "tls": {"enabled": True}  <-- Removed as per new chart schema
+                    # "tls""tls""tls""t: {"enabled": True}  <-- Removed as per new chart schema
                 },
                 "metrics": {
                     "port": 9101,
