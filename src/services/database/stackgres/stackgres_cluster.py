@@ -169,6 +169,10 @@ class StackGresCluster(pulumi.ComponentResource):
                 },
                 "configurations": {
                     "sgPostgresConfig": pg_config_name
+                },
+                # Disable anti-affinity to allow multiple pods on the same node (single-node clusters)
+                "nonProductionOptions": {
+                    "disableClusterPodAntiAffinity": True
                 }
             }
         

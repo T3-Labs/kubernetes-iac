@@ -89,7 +89,7 @@ class StackGresOperator(pulumi.ComponentResource):
                         ServicePortArgs(
                             name="http",
                             port=80,
-                            target_port=9080 # Targets the HTTP port of the Admin UI container
+                            target_port=9080  # HTTP port of the StackGres Admin UI container
                         )
                     ],
                     selector={

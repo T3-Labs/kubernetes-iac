@@ -3,7 +3,7 @@ import pulumi
 def export_redis_info(redis_url, server_ip):
     pulumi.export("redis_insight_url", redis_url)
     pulumi.export("redis_password", "redispassword")
-    pulumi.export("redis_local_access", pulumi.Output.from_input(server_ip).apply(lambda ip: f"{ip}:30379"))
+    pulumi.export("redis_local_access", pulumi.Output.from_input(server_ip).apply(lambda ip: f"{ip}:31989"))
 
 def export_minio_info(api_url, console_url):
     pulumi.export("minio_api_url", api_url)
@@ -43,5 +43,5 @@ def export_postgres_cluster_info(namespace, cluster_name, superuser_password_sec
         pulumi.export("stackgres_admin_ui_url", admin_url)
 
     # If using kubectl port-forward (Corrected mapping local 9443 to remote 443):
-    pulumi.export("stackgres_admin_ui_cmd", "https://stackgres.192.168.2.3.nip.io")
+    
 
