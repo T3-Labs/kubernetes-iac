@@ -47,8 +47,8 @@ class RedisOperator(pulumi.ComponentResource):
                             "memory": "64Mi"
                         },
                         "limits": {
-                            "cpu": "200m",
-                            "memory": "256Mi"
+                            "cpu": "1",
+                            "memory": "1024Mi"
                         }
                     }
                 },

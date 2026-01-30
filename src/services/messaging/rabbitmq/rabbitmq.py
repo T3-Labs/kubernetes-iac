@@ -125,8 +125,8 @@ class RabbitMQCluster(pulumi.ComponentResource):
                         "memory": "256Mi"
                     },
                     "limits": {
-                        "cpu": "500m",
-                        "memory": "512Mi"
+                        "cpu": "1",
+                        "memory": "1024Mi"
                     }
                 },
                 "persistence": {
