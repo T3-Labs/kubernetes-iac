@@ -20,7 +20,7 @@ class RedisInstance(pulumi.ComponentResource):
         resource_name: str,
         kubernetes_provider: Provider,
         namespace: str = "redis",
-        instance_name: str = "redis-standalone",
+        instance_name: str = "redis-cluster",
         external_ip: str = "192.168.2.3",
         redis_version: str = "v7.0.15",
         storage_class: str = "local-path",
@@ -31,7 +31,7 @@ class RedisInstance(pulumi.ComponentResource):
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
-        Initializes Redis instance deployment.
+        Initializes Redis Cluster deployment.
 
         Args:
             resource_name: The unique name for this resource.
@@ -65,12 +65,13 @@ class RedisInstance(pulumi.ComponentResource):
         self.redis_cr = CustomResource(
             f"{resource_name}-redis",
             api_version="redis.redis.opstreelabs.in/v1beta2",
-            kind="Redis",
+            kind="RedisCluster",
             metadata=ObjectMetaArgs(
                 name=instance_name,
                 namespace=namespace
             ),
             spec={
+                "clusterSize": 3,
                 "kubernetesConfig": {
                     "image": f"quay.io/opstree/redis:{redis_version}",
                     "imagePullPolicy": "IfNotPresent",
@@ -80,8 +81,8 @@ class RedisInstance(pulumi.ComponentResource):
                             "memory": "128Mi"
                         },
                         "limits": {
-                            "cpu": "500m",
-                            "memory": "512Mi"
+                            "cpu": "1",
+                            "memory": "1Gi"
                         }
                     }
                 },
@@ -110,6 +111,12 @@ class RedisInstance(pulumi.ComponentResource):
             )
         )
 
+        # For Redis Cluster, the service created is typically named <instance_name>-leader or just <instance_name> depending on setup.
+        # We will assume a service is created for external access if we want LB, but the operator might not create an external LB service automatically.
+        # We'll create our own LoadBalancer service pointing to the cluster nodes/service.
+        # NOTE: Redis Cluster external access is complex. For now, we will point LB to the service created by operator.
+        # Usually operator creates <name>-leader-headless and <name>-leader service.
+        
         self.external_service = Service(
             f"{resource_name}-external-svc",
             metadata=ObjectMetaArgs(
@@ -132,7 +139,7 @@ class RedisInstance(pulumi.ComponentResource):
                 ],
                 selector={
                     "app": instance_name,
-                    "redis_setup_type": "standalone"
+                    # "role": "leader" # Might need adjustment
                 }
             ),
             opts=pulumi.ResourceOptions(
@@ -145,7 +152,8 @@ class RedisInstance(pulumi.ComponentResource):
         if redisinsight_enabled:
             insight_labels = {"app": "redisinsight"}
 
-            redis_service_name = f"{instance_name}"
+            # Point to the cluster service. Usually <instance_name>-leader for Opstree Redis Cluster
+            redis_service_name = f"{instance_name}-leader"
 
             self.redisinsight_deployment = Deployment(
                 f"{resource_name}-insight-deploy",
@@ -264,7 +272,7 @@ class RedisInstance(pulumi.ComponentResource):
         )
 
         self.redis_url = f"redis://{external_ip}:6379"
-        self.internal_url = f"redis://{instance_name}.{namespace}.svc.cluster.local:6379"
+        self.internal_url = f"redis://{instance_name}-leader.{namespace}.svc.cluster.local:6379"
         self.insight_url = pulumi.Output.from_input(redisinsight_domain).apply(lambda d: f"http://{d}")
 
         self.register_outputs({

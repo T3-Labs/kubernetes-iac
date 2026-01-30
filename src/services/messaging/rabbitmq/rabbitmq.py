@@ -117,7 +117,7 @@ class RabbitMQCluster(pulumi.ComponentResource):
                 namespace=namespace
             ),
             spec={
-                "replicas": replicas,
+                "replicas": 3,
                 "image": image,
                 "resources": {
                     "requests": {
@@ -126,7 +126,7 @@ class RabbitMQCluster(pulumi.ComponentResource):
                     },
                     "limits": {
                         "cpu": "1",
-                        "memory": "1024Mi"
+                        "memory": "2Gi"
                     }
                 },
                 "persistence": {
