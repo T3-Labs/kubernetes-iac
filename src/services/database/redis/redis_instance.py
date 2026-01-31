@@ -1,6 +1,6 @@
 import pulumi
 from pulumi_kubernetes import Provider
-from pulumi_kubernetes.core.v1 import Namespace, Service, ServiceSpecArgs, ServicePortArgs
+from pulumi_kubernetes.core.v1 import Namespace, Service, ServiceSpecArgs, ServicePortArgs, ConfigMap, VolumeArgs, VolumeMountArgs, ConfigMapVolumeSourceArgs
 from pulumi_kubernetes.apps.v1 import Deployment, DeploymentSpecArgs
 from pulumi_kubernetes.networking.v1 import Ingress, IngressSpecArgs, IngressRuleArgs, HTTPIngressRuleValueArgs, HTTPIngressPathArgs, IngressBackendArgs, IngressServiceBackendArgs, ServiceBackendPortArgs
 from pulumi_kubernetes.meta.v1 import ObjectMetaArgs, LabelSelectorArgs
@@ -111,18 +111,155 @@ class RedisInstance(pulumi.ComponentResource):
             )
         )
 
-        # For Redis Cluster, the service created is typically named <instance_name>-leader or just <instance_name> depending on setup.
-        # We will assume a service is created for external access if we want LB, but the operator might not create an external LB service automatically.
-        # We'll create our own LoadBalancer service pointing to the cluster nodes/service.
-        # NOTE: Redis Cluster external access is complex. For now, we will point LB to the service created by operator.
-        # Usually operator creates <name>-leader-headless and <name>-leader service.
-        
-        self.external_service = Service(
-            f"{resource_name}-external-svc",
+        # Create individual NodePort services for each Redis Cluster Leader to ensure external connectivity.
+        # This bypasses potential Operator externalService version incompatibilities.
+        self.nodeport_services = []
+        for i in range(3):
+            pod_name = f"{instance_name}-leader-{i}"
+            svc = Service(
+                f"{resource_name}-nodeport-{i}",
+                metadata=ObjectMetaArgs(
+                    name=f"{instance_name}-nodeport-{i}",
+                    namespace=namespace,
+                    labels={
+                        "app": instance_name,
+                        "nodeport-svc": "true"
+                    }
+                ),
+                spec=ServiceSpecArgs(
+                    type="NodePort",
+                    ports=[
+                        ServicePortArgs(
+                            name="redis",
+                            port=6379,
+                            target_port=6379
+                        )
+                    ],
+                    selector={
+                        "statefulset.kubernetes.io/pod-name": pod_name
+                    }
+                ),
+                opts=pulumi.ResourceOptions(
+                    provider=kubernetes_provider,
+                    parent=self,
+                    depends_on=[self.redis_cr]
+                )
+            )
+            self.nodeport_services.append(svc)
+
+        # ---------------------------------------------------------------------
+        # envoy-proxy: Single Entrypoint for Redis Cluster
+        # ---------------------------------------------------------------------
+        envoy_config = f"""
+static_resources:
+  listeners:
+  - name: redis_listener
+    address:
+      socket_address: {{ address: 0.0.0.0, port_value: 6379 }}
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.redis_proxy
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.redis_proxy.v3.RedisProxy
+          stat_prefix: egress_redis
+          settings:
+            op_timeout: 5s
+          downstream_auth_password:
+            inline_string: "redispassword"
+          prefix_routes:
+            catch_all_route:
+              cluster: redis_cluster
+  clusters:
+  - name: redis_cluster
+    connect_timeout: 1s
+    load_assignment:
+      cluster_name: redis_cluster
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: {instance_name}-leader.{namespace}.svc.cluster.local
+                port_value: 6379
+    cluster_type:
+      name: envoy.clusters.redis
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.clusters.redis.v3.RedisClusterConfig
+        cluster_refresh_rate: 20s
+        cluster_refresh_timeout: 5s
+    typed_extension_protocol_options:
+      envoy.filters.network.redis_proxy:
+        "@type": type.googleapis.com/envoy.extensions.filters.network.redis_proxy.v3.RedisProtocolOptions
+        auth_password:
+          inline_string: "redispassword"
+"""
+
+        self.envoy_config_map = ConfigMap(
+            f"{resource_name}-envoy-config",
             metadata=ObjectMetaArgs(
-                name=f"{instance_name}-external",
+                name="envoy-redis-config",
+                namespace=namespace
+            ),
+            data={
+                "envoy.yaml": envoy_config
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
+
+        envoy_labels = {"app": "redis-envoy-proxy"}
+
+        self.envoy_deployment = Deployment(
+            f"{resource_name}-envoy-deploy",
+            metadata=ObjectMetaArgs(
+                name="redis-envoy-proxy",
                 namespace=namespace,
-                labels=redis_labels,
+                labels=envoy_labels
+            ),
+            spec=DeploymentSpecArgs(
+                replicas=1,
+                selector=LabelSelectorArgs(match_labels=envoy_labels),
+                template=PodTemplateSpecArgs(
+                    metadata=ObjectMetaArgs(labels=envoy_labels),
+                    spec=PodSpecArgs(
+                        containers=[
+                            ContainerArgs(
+                                name="envoy",
+                                image="envoyproxy/envoy:v1.30.1",
+                                ports=[ContainerPortArgs(container_port=6379)],
+                                volume_mounts=[
+                                    VolumeMountArgs(
+                                        name="config-vol",
+                                        mount_path="/etc/envoy",
+                                        read_only=True
+                                    )
+                                ],
+                                args=["-c", "/etc/envoy/envoy.yaml"]
+                            )
+                        ],
+                        volumes=[
+                            VolumeArgs(
+                                name="config-vol",
+                                config_map=ConfigMapVolumeSourceArgs(
+                                    name=self.envoy_config_map.metadata.name
+                                )
+                            )
+                        ]
+                    )
+                )
+            ),
+            opts=pulumi.ResourceOptions(
+                provider=kubernetes_provider,
+                parent=self,
+                depends_on=[self.envoy_config_map]
+            )
+        )
+
+        self.envoy_service = Service(
+            f"{resource_name}-envoy-svc",
+            metadata=ObjectMetaArgs(
+                name=f"{instance_name}-proxy",
+                namespace=namespace,
+                labels=envoy_labels,
                 annotations={
                     "pulumi.com/skipAwait": "true"
                 }
@@ -137,17 +274,16 @@ class RedisInstance(pulumi.ComponentResource):
                         target_port=6379
                     )
                 ],
-                selector={
-                    "app": instance_name,
-                    # "role": "leader" # Might need adjustment
-                }
+                selector=envoy_labels
             ),
             opts=pulumi.ResourceOptions(
                 provider=kubernetes_provider,
                 parent=self,
-                depends_on=[self.redis_cr]
+                depends_on=[self.envoy_deployment]
             )
         )
+
+# Previous external_service removed. Envoy handles external access now.
 
         if redisinsight_enabled:
             insight_labels = {"app": "redisinsight"}
