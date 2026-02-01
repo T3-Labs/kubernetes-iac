@@ -1,0 +1,18 @@
+services:
+  mediamtx-edge:
+    image: bluenviron/mediamtx:latest-ffmpeg
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    container_name: mediamtx-edge
+    restart: unless-stopped
+    ports:
+      - "8554:8554"  # RTSP TCP
+      - "1935:1935"  # RTMP
+      - "8888:8888"  # HLS
+      - "8889:8889"  # WebRTC
+      - "9997:9997"  # API
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml
+    environment:
+      - MTX_API=yes
+      - MTX_LOGLEVEL=info

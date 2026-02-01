@@ -1,0 +1,16 @@
+paths:
+  # Nome do stream local
+  pixforce:
+    # URL da Câmera (Source)
+    source: rtsp://pixforce:pixforce1234@186.193.228.105:12554/cam/realmonitor?channel=1&subtype=0
+    
+    # Comportamento de Conexão
+    sourceOnDemand: no
+    
+    # Push para o Cluster Kubernetes (Sink)
+    # Quando o stream estiver pronto ('runOnReady'), iniciamos um processo ffmpeg
+    # para enviar o stream para o MediaMTX do cluster via RTSP (anunciando como 'pixforce' no destino)
+    runOnReady: ffmpeg -re -i rtsp://localhost:$RTSP_PORT/$MTX_PATH -c copy -f rtsp -rtsp_transport tcp rtsp://admin:media123@empresaletraa-mediamtx.34.122.172.108.nip.io:30555/pixforce
+    
+    # Reiniciar o comando se ele falhar
+    runOnReadyRestart: yes
