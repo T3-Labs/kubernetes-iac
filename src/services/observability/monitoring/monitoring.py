@@ -20,6 +20,7 @@ class MonitoringService(pulumi.ComponentResource):
         issuer_name: str = "letsencrypt-production",
         tempo_url: Optional[str] = None,
         loki_url: Optional[str] = None,
+        pyroscope_url: Optional[str] = None,
         custom_values: Optional[Dict[str, Any]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
@@ -33,6 +34,8 @@ class MonitoringService(pulumi.ComponentResource):
             domain: Domain name for Grafana Ingress.
             issuer_name: ClusterIssuer name for TLS.
             tempo_url: Optional URL for Tempo Datasource (e.g. http://tempo:3100).
+            loki_url: Optional URL for Loki Datasource.
+            pyroscope_url: Optional URL for Pyroscope Datasource.
             custom_values: Custom Helm values override.
             opts: Additional Pulumi resource options.
         """
@@ -161,7 +164,27 @@ class MonitoringService(pulumi.ComponentResource):
                 default_values["grafana"]["additionalDataSources"].append(loki_ds)
             else:
                 default_values["grafana"]["additionalDataSources"] = [loki_ds]
+        
+        if pyroscope_url:
+            pyroscope_ds = {
+                "name": "Pyroscope",
+                "type": "grafana-pyroscope-datasource", # Standard type for Pyroscope plugin
+                "uid": "pyroscope",
+                "url": pyroscope_url,
+                "access": "proxy",
+                "isDefault": False
+            }
+            # Also ensure the plugin is installed if not default (it is default in newer Grafana, but safe to specify)
+            # Actually, we might need to add "plugins" section to grafana values if it's not pre-bundled. 
+            # Recent kube-prometheus-stack / Grafana charts usually support plugins.
+            if "plugins" not in default_values["grafana"]:
+                default_values["grafana"]["plugins"] = []
+            default_values["grafana"]["plugins"].append("grafana-pyroscope-app")
 
+            if "additionalDataSources" in default_values["grafana"]:
+                default_values["grafana"]["additionalDataSources"].append(pyroscope_ds)
+            else:
+                default_values["grafana"]["additionalDataSources"] = [pyroscope_ds]
         if custom_values:
             self._deep_update(default_values, custom_values)
 

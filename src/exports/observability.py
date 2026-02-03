@@ -11,3 +11,6 @@ def export_otel_info(server_ip, cnpg_namespace):
             lambda args: f"http://{args[0]}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{args[1]}.svc:4317"
         )
     )
+
+def export_pyroscope_info(service_url):
+    pulumi.export("pyroscope_service_url", service_url)

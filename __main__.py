@@ -32,6 +32,7 @@ from src.services.observability.promtail.promtail import PromtailService
 from src.services.observability.gpu.dcgm import DCGMMonitor
 from src.services.observability.gpu.dashboards import GPUStarvationDashboard
 from src.services.observability.gpu.alerts import GPUStarvationAlerts
+from src.services.observability.pyroscope.pyroscope import PyroscopeService
 
 from src.services.messaging.rabbitmq.rabbitmq import RabbitMQOperator, RabbitMQCluster
 from src.services.gitops.argocd.argocd import ArgoCDService
@@ -40,7 +41,7 @@ from src.services.gitops.argocd.argocd import ArgoCDService
 from src.exports.infrastructure import export_cluster_info, export_cert_manager_info, export_traefik_info
 from src.exports.gitops import export_argocd_info
 from src.exports.database import export_redis_info, export_minio_info, export_postgres_cluster_info
-from src.exports.observability import export_monitoring_info, export_otel_info
+from src.exports.observability import export_monitoring_info, export_otel_info, export_pyroscope_info
 from src.exports.messaging import export_rabbitmq_info
 
 
@@ -244,6 +245,13 @@ promtail = PromtailService(
     opts=pulumi.ResourceOptions(depends_on=[loki])
 )
 
+pyroscope = PyroscopeService(
+    resource_name="pyroscope",
+    kubernetes_provider=kubernetes_provider,
+    namespace="monitoring",
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
 monitoring_domain = f"grafana.{server_ip}.nip.io"
 monitoring = MonitoringService(
     resource_name="monitoring-stack",
@@ -252,6 +260,7 @@ monitoring = MonitoringService(
     issuer_name=cert_manager.active_issuer_name,
     tempo_url=tempo.service_url,
     loki_url=loki.service_url,
+    pyroscope_url=pyroscope.service_url,
     custom_values={
         "grafana": {
             "ingress": {
@@ -259,7 +268,7 @@ monitoring = MonitoringService(
             }
         }
     },
-    opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
+    opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail, pyroscope])
 )
 
 # 2.2 GPU Starvation Observability (Dashboards & Alerts)
@@ -510,6 +519,7 @@ export_postgres_cluster_info(stackgres_cluster.namespace, stackgres_cluster.clus
 # Monitoring
 export_monitoring_info(monitoring.url)
 export_otel_info(server_ip, "monitoring")
+export_pyroscope_info(pyroscope.service_url)
 
 # Messaging
 export_rabbitmq_info(rabbitmq.url, server_ip)
