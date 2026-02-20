@@ -136,6 +136,26 @@ class RabbitMQCluster(pulumi.ComponentResource):
                 "service": {
                     "type": "NodePort"
                 },
+                "override": {
+                    "service": {
+                        "spec": {
+                            "ports": [
+                                {
+                                    "name": "amqp",
+                                    "port": 5672,
+                                    "nodePort": 30465,
+                                    "protocol": "TCP"
+                                },
+                                {
+                                    "name": "management",
+                                    "port": 15672,
+                                    "nodePort": 30672,
+                                    "protocol": "TCP"
+                                }
+                            ]
+                        }
+                    }
+                },
                 "rabbitmq": {
                     "additionalPlugins": []
                 }
@@ -154,7 +174,8 @@ class RabbitMQCluster(pulumi.ComponentResource):
                 namespace=namespace,
                 annotations={
                     "traefik.ingress.kubernetes.io/router.entrypoints": "web",
-                    "pulumi.com/skipAwait": "true"
+                    "pulumi.com/skipAwait": "true",
+                    "cert-manager.io/cluster-issuer": issuer_name
                 }
             ),
             spec=IngressSpecArgs(

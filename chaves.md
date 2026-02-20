@@ -79,7 +79,7 @@ postgresql://postgres:8b6a-80b1-4809-8b1@34.122.172.108:30432/postgres
 | Campo | Valor |
 |-------|-------|
 | **Host (externo)** | `34.122.172.108` |
-| **Porta (externa)** | `30565` |
+| **Porta (externa)** | `30465` |
 | **Host (interno)** | `rabbitmq-cluster.rabbitmq.svc.cluster.local` |
 | **Porta (interna)** | `5672` |
 | **Usuário** | `admin` |
@@ -88,7 +88,7 @@ postgresql://postgres:8b6a-80b1-4809-8b1@34.122.172.108:30432/postgres
 
 **Connection String (externo):**
 ```
-amqp://admin:admin123@34.122.172.108:30565/
+amqp://admin:admin123@34.122.172.108:30465/
 ```
 
 **Connection String (interno):**
@@ -187,7 +187,7 @@ clickhouse://default:shopguard123@clickhouse.clickhouse.svc.cluster.local:9000/d
 |---------|----------------|-----------|
 | ClickHouse HTTP | 30123 | HTTP |
 | ClickHouse Native | 30900 | Native |
-| RabbitMQ AMQP | 30565 | AMQP |
+| RabbitMQ AMQP | 30465 | AMQP |
 | RabbitMQ Management | 30928 | HTTP |
 | Redis | 31989 | Redis |
 | PostgreSQL RW | 30432 | PostgreSQL |
