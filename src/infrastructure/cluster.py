@@ -81,6 +81,8 @@ class Rke2Cluster(pulumi.ComponentResource):
             f"  - \"{self.server_ip}\"\n"
             f"disable:\n"
             f"  - rke2-ingress-nginx\n"
+            f"kubelet-arg:\n"
+            f"  - \"max-pods=300\"\n"
         )
         create_cmd = (
             f"{sudo_prefix}mkdir -p /etc/rancher/rke2/ && "
