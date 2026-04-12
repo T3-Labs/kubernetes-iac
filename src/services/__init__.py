@@ -5,6 +5,7 @@ from src.services.system import (
     CnpgOperator,
     NetworkPolicies,
     PodDisruptionBudgets,
+    GpuOperator,
 )
 from src.services.data import (
     RedisService,
@@ -22,6 +23,9 @@ from src.services.observability import (
     TempoService,
     OtelCollectorService,
     PlatformAlerts,
+    DCGMMonitor,
+    GPUStarvationAlerts,
+    GPUStarvationDashboard,
 )
 from src.services.apps import (
     ArgoCDService,
@@ -36,6 +40,7 @@ __all__ = [
     "CnpgOperator",
     "NetworkPolicies",
     "PodDisruptionBudgets",
+    "GpuOperator",
     # Data
     "RedisService",
     "RabbitMQService",
@@ -51,6 +56,9 @@ __all__ = [
     "TempoService",
     "OtelCollectorService",
     "PlatformAlerts",
+    "DCGMMonitor",
+    "GPUStarvationAlerts",
+    "GPUStarvationDashboard",
     # Apps
     "ArgoCDService",
     "RancherDashboard",

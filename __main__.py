@@ -12,6 +12,7 @@ from src.services import (
     CnpgOperator,
     NetworkPolicies,
     PodDisruptionBudgets,
+    GpuOperator,
     # Data
     RedisService,
     RabbitMQService,
@@ -27,6 +28,9 @@ from src.services import (
     TempoService,
     OtelCollectorService,
     PlatformAlerts,
+    DCGMMonitor,
+    GPUStarvationAlerts,
+    GPUStarvationDashboard,
     # Apps
     ArgoCDService,
     RancherDashboard,
@@ -285,6 +289,39 @@ rancher = RancherDashboard(
     bootstrap_password=creds.rancher_bootstrap_password,
     opts=pulumi.ResourceOptions(depends_on=[cert_manager, traefik]),
 )
+
+# ─── GPU Stack (conditional — only if gpu_enabled=true) ─────────────
+
+if cfg.gpu_enabled:
+    gpu_operator = GpuOperator(
+        resource_name="gpu-operator",
+        kubernetes_provider=kubernetes_provider,
+        opts=pulumi.ResourceOptions(depends_on=[cluster]),
+    )
+
+    dcgm_monitor = DCGMMonitor(
+        resource_name="dcgm-monitor",
+        kubernetes_provider=kubernetes_provider,
+        opts=pulumi.ResourceOptions(depends_on=[gpu_operator, monitoring]),
+    )
+
+    gpu_alerts = GPUStarvationAlerts(
+        resource_name="gpu-alerts",
+        kubernetes_provider=kubernetes_provider,
+        opts=pulumi.ResourceOptions(depends_on=[monitoring]),
+    )
+
+    gpu_dashboard = GPUStarvationDashboard(
+        resource_name="gpu-dashboard",
+        kubernetes_provider=kubernetes_provider,
+        opts=pulumi.ResourceOptions(depends_on=[monitoring]),
+    )
+
+    pulumi.export("gpu_enabled", True)
+    pulumi.export("gpu_operator_namespace", "gpu-operator")
+else:
+    pulumi.log.info("GPU support disabled. Set 'gpu_enabled=true' to enable NVIDIA GPU Operator.")
+    pulumi.export("gpu_enabled", False)
 
 # ─── EXPORTS ────────────────────────────────────────────────────────
 

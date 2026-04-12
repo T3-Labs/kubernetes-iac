@@ -98,6 +98,7 @@ class ProjectConfig:
     def __init__(self) -> None:
         self.install_mode = _get("install_mode", "INSTALL_MODE", "ssh")
         self.rke2_version = _get("rke2_version", "RKE2_VERSION", "")
+        self.gpu_enabled = _get("gpu_enabled", "GPU_ENABLED", "false").lower() == "true"
         self._load_ssh()
         self.network = self._load_network()
         self.cnpg = self._load_cnpg()
