@@ -73,7 +73,7 @@ class MinioService(pulumi.ComponentResource):
                         containers=[
                             k8s.core.v1.ContainerArgs(
                                 name="minio",
-                                image="minio/minio:RELEASE.2024-01-18T22-51-28Z", # Pinned version
+                                image="minio/minio:RELEASE.2025-02-28T09-55-16Z",
                                 args=["server", "/data", "--console-address", ":9001"],
                                 env=[
                                     k8s.core.v1.EnvVarArgs(
@@ -113,6 +113,10 @@ class MinioService(pulumi.ComponentResource):
                                         mount_path="/data"
                                     )
                                 ],
+                                resources=k8s.core.v1.ResourceRequirementsArgs(
+                                    requests={"cpu": "100m", "memory": "256Mi"},
+                                    limits={"cpu": "1", "memory": "1Gi"},
+                                ),
                                 readiness_probe=k8s.core.v1.ProbeArgs(
                                     http_get=k8s.core.v1.HTTPGetActionArgs(path="/minio/health/live", port=9000),
                                     initial_delay_seconds=15, # Phase 6: Increased for on-prem reliability

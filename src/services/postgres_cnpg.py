@@ -22,6 +22,8 @@ class CnpgCluster(pulumi.ComponentResource):
         app_username: str = "appuser",
         app_password: str = "apppassword",
         superuser_password: str = "postgrespassword",
+        minio_access_key: str = "minioadmin",
+        minio_secret_key: str = "minioadmin",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -76,8 +78,8 @@ class CnpgCluster(pulumi.ComponentResource):
                 namespace=namespace
             ),
             string_data={
-                "ACCESS_KEY_ID": "placeholder-access-key", 
-                "ACCESS_KEY_SECRET": "placeholder-secret-key",
+                "ACCESS_KEY_ID": minio_access_key,
+                "ACCESS_KEY_SECRET": minio_secret_key,
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[ns])
         )

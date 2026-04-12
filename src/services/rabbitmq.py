@@ -16,26 +16,21 @@ class RabbitMQService(pulumi.ComponentResource):
         namespace: str = "rabbitmq",
         domain: str = "rabbitmq.local",
         issuer_name: str = "letsencrypt-production",
+        rabbitmq_user: str = "user",
+        rabbitmq_password: str = "password",
+        rabbitmq_erlang_cookie: str = "secretcookie",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
-        """
-        Initializes RabbitMQ deployment.
-
-        Args:
-            resource_name: The unique name for this resource.
-            kubernetes_provider: The Pulumi Kubernetes provider instance.
-            namespace: Kubernetes namespace.
-            domain: Domain name for RabbitMQ Management Ingress.
-            issuer_name: ClusterIssuer name to request TLS certificates.
-            opts: Additional Pulumi resource options.
-        """
         super().__init__('custom:services:RabbitMQService', resource_name, None, opts)
+
+        self.username = rabbitmq_user
+        self.password = rabbitmq_password
 
         rabbitmq_values = {
             "auth": {
-                "username": "user",
-                "password": "password",
-                "erlangCookie": "secretcookie"
+                "username": rabbitmq_user,
+                "password": rabbitmq_password,
+                "erlangCookie": rabbitmq_erlang_cookie
             },
             "persistence": {
                 "enabled": False
@@ -80,9 +75,7 @@ class RabbitMQService(pulumi.ComponentResource):
         )
 
         self.url = pulumi.Output.from_input(domain).apply(lambda d: f"http://{d}")
-        self.amqp_url = pulumi.Output.from_input("amqp://user:password@<NODE_IP>:30672")
 
         self.register_outputs({
             "management_url": self.url,
-            "amqp_url": self.amqp_url
         })

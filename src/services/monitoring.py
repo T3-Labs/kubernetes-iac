@@ -3,6 +3,8 @@ from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
 from pulumi_kubernetes import Provider
 from typing import Optional, Dict, Any
 
+from src.utils import deep_update
+
 
 class MonitoringService(pulumi.ComponentResource):
     """
@@ -16,27 +18,13 @@ class MonitoringService(pulumi.ComponentResource):
         namespace: str = "monitoring",
         domain: str = "grafana.localhost",
         issuer_name: str = "letsencrypt-production",
+        grafana_admin_password: str = "adminpassword",
         tempo_url: Optional[str] = None,
         loki_url: Optional[str] = None,
         custom_values: Optional[Dict[str, Any]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
-        """
-        Initializes Monitoring stack.
-
-        Args:
-            resource_name: The unique name for this resource.
-            kubernetes_provider: The Pulumi Kubernetes provider instance.
-            namespace: Kubernetes namespace.
-            domain: Domain name for Grafana Ingress.
-            issuer_name: ClusterIssuer name for TLS.
-            tempo_url: Optional URL for Tempo Datasource (e.g. http://tempo:3100).
-            custom_values: Custom Helm values override.
-            opts: Additional Pulumi resource options.
-        """
         super().__init__('custom:services:MonitoringService', resource_name, None, opts)
-
-        grafana_admin_password = "adminpassword"  # Can be parameterized
 
         default_values = {
             "grafana": {
@@ -148,7 +136,7 @@ class MonitoringService(pulumi.ComponentResource):
                 default_values["grafana"]["additionalDataSources"] = [loki_ds]
 
         if custom_values:
-            self._deep_update(default_values, custom_values)
+            deep_update(default_values, custom_values)
 
         self.release = Release(
             f"{resource_name}-release",
@@ -170,13 +158,4 @@ class MonitoringService(pulumi.ComponentResource):
         
         self.register_outputs({
             "url": self.url,
-            "admin_password": grafana_admin_password
         })
-
-    def _deep_update(self, base_dict: Dict, update_dict: Dict) -> Dict:
-        for key, value in update_dict.items():
-            if isinstance(value, dict) and key in base_dict and isinstance(base_dict[key], dict):
-                self._deep_update(base_dict[key], value)
-            else:
-                base_dict[key] = value
-        return base_dict

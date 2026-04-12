@@ -17,26 +17,18 @@ class RedisService(pulumi.ComponentResource):
         namespace: str = "redis",
         domain: str = "redisinsight.192.168.2.3.nip.io",
         issuer_name: str = "letsencrypt-production",
+        redis_password: str = "redispassword",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
-        """
-        Initializes Redis and RedisInsight deployment.
-
-        Args:
-            resource_name: The unique name for this resource.
-            kubernetes_provider: The Pulumi Kubernetes provider instance.
-            namespace: Kubernetes namespace.
-            domain: Domain name for RedisInsight Ingress.
-            issuer_name: ClusterIssuer name to request TLS certificates.
-            opts: Additional Pulumi resource options.
-        """
         super().__init__('custom:services:RedisService', resource_name, None, opts)
+
+        self.password = redis_password
 
         redis_values = {
             "global": {
                 "storageClass": "local-path",
                 "redis": {
-                    "password": "redispassword"
+                    "password": redis_password
                 }
             },
             "architecture": "standalone",
@@ -88,6 +80,10 @@ class RedisService(pulumi.ComponentResource):
                                 name="redisinsight",
                                 image="redis/redisinsight:latest",
                                 ports=[k8s.core.v1.ContainerPortArgs(container_port=5540)],
+                                resources=k8s.core.v1.ResourceRequirementsArgs(
+                                    requests={"cpu": "50m", "memory": "128Mi"},
+                                    limits={"cpu": "250m", "memory": "256Mi"},
+                                ),
                             )
                         ]
                     )

@@ -21,6 +21,7 @@ from src.services.tempo import TempoService
 from src.services.otel_collector import OtelCollectorService
 from src.services.loki import LokiService
 from src.services.promtail import PromtailService
+from src.services.rancher import RancherDashboard
 
 config = pulumi.Config()
 
@@ -43,18 +44,32 @@ def _get_int(value: str, default: int) -> int:
         return default
 
 
-install_mode = config.get("install_mode") or os.getenv("INSTALL_MODE") or "ssh"
+def _get_config(key: str, env_var: str, default: str = "") -> str:
+    """Read from Pulumi config, then env var, then default."""
+    return config.get(key) or os.getenv(env_var) or default
+
+
+def _get_secret(key: str, env_var: str, default: str = "") -> str:
+    """Read secret from Pulumi config (encrypted), then env var, then default."""
+    secret = config.get_secret(key)
+    if secret:
+        return secret
+    return os.getenv(env_var) or default
+
+
+# --- Infrastructure Config ---
+install_mode = _get_config("install_mode", "INSTALL_MODE", "ssh")
 
 if install_mode == "local":
-    server_ip = config.get("server_ip") or os.getenv("SERVER_IP") or "127.0.0.1"
+    server_ip = _get_config("server_ip", "SERVER_IP", "127.0.0.1")
     ssh_user = None
     ssh_private_key = None
 else:
-    server_ip = config.get("server_ip") or os.getenv("SERVER_IP")
+    server_ip = _get_config("server_ip", "SERVER_IP")
     if not server_ip:
         raise ValueError("Missing 'server_ip'. Set it via 'pulumi config set server_ip <ip>' or export SERVER_IP=<ip>")
 
-    ssh_user = config.get("ssh_user") or os.getenv("SSH_USER")
+    ssh_user = _get_config("ssh_user", "SSH_USER")
     if not ssh_user:
         raise ValueError("Missing 'ssh_user'. Set it via 'pulumi config set ssh_user <user>' or export SSH_USER=<user>")
 
@@ -67,26 +82,37 @@ else:
             raise ValueError("Missing 'ssh_private_key'. Set it via 'pulumi config set --secret ssh_private_key ...' or export SSH_PRIVATE_KEY=...")
         ssh_private_key = pulumi.Output.secret(ssh_key_env).apply(_validate_private_key)
 
-network_mode = config.get("network_mode") or os.getenv("NETWORK_MODE") or "hostnetwork"
-metallb_ip_range = config.get("metallb_ip_range") or os.getenv("METALLB_IP_RANGE")
-letsencrypt_env = (config.get("letsencrypt_env") or os.getenv("LETSENCRYPT_ENV") or "production").lower()
+# --- Network Config ---
+network_mode = _get_config("network_mode", "NETWORK_MODE", "hostnetwork")
+metallb_ip_range = _get_config("metallb_ip_range", "METALLB_IP_RANGE")
+letsencrypt_env = _get_config("letsencrypt_env", "LETSENCRYPT_ENV", "production").lower()
 
-cnpg_namespace = config.get("cnpg_namespace") or os.getenv("CNPG_NAMESPACE") or "cnpg-database"
-# Default to "local-path" (RKE2 standard) instead of "ceph-rbd" unless explicitly configured
-cnpg_storage_class = config.get("cnpg_storage_class") or os.getenv("CNPG_STORAGE_CLASS") or "local-path"
-cnpg_volume_size = config.get("cnpg_volume_size") or os.getenv("CNPG_VOLUME_SIZE") or "20Gi"
-cnpg_instances = _get_int(config.get("cnpg_instances") or os.getenv("CNPG_INSTANCES") or "2", 2)
-cnpg_pg_version = config.get("cnpg_pg_version") or os.getenv("CNPG_PG_VERSION") or "16"
-cnpg_app_user = config.get("cnpg_app_user") or os.getenv("CNPG_APP_USER") or "appuser"
-cnpg_app_password = config.get("cnpg_app_password") or os.getenv("CNPG_APP_PASSWORD") or "apppassword"
-cnpg_db_name = config.get("cnpg_db_name") or os.getenv("CNPG_DB_NAME") or "appdb"
-cnpg_superuser_password = config.get("cnpg_superuser_password") or os.getenv("CNPG_SUPERUSER_PASSWORD") or "postgrespassword"
-cnpg_pooler_replicas = _get_int(config.get("cnpg_pooler_replicas") or os.getenv("CNPG_POOLER_REPLICAS") or "2", 2)
-cnpg_pooler_max_conn = _get_int(config.get("cnpg_pooler_max_client_conn") or os.getenv("CNPG_POOLER_MAX_CLIENT_CONN") or "5000", 5000)
-cnpg_pooler_default_size = _get_int(config.get("cnpg_pooler_default_pool_size") or os.getenv("CNPG_POOLER_DEFAULT_POOL_SIZE") or "30", 30)
-hpa_target_conns = _get_int(config.get("cnpg_hpa_target_connections") or os.getenv("CNPG_HPA_TARGET_CONNECTIONS") or "250", 250)
-hpa_min_replicas = _get_int(config.get("cnpg_hpa_min_replicas") or os.getenv("CNPG_HPA_MIN_REPLICAS") or "2", 2)
-hpa_max_replicas = _get_int(config.get("cnpg_hpa_max_replicas") or os.getenv("CNPG_HPA_MAX_REPLICAS") or "10", 10)
+# --- CNPG Config ---
+cnpg_namespace = _get_config("cnpg_namespace", "CNPG_NAMESPACE", "cnpg-database")
+cnpg_storage_class = _get_config("cnpg_storage_class", "CNPG_STORAGE_CLASS", "local-path")
+cnpg_volume_size = _get_config("cnpg_volume_size", "CNPG_VOLUME_SIZE", "20Gi")
+cnpg_instances = _get_int(_get_config("cnpg_instances", "CNPG_INSTANCES", "2"), 2)
+cnpg_pg_version = _get_config("cnpg_pg_version", "CNPG_PG_VERSION", "16")
+cnpg_app_user = _get_config("cnpg_app_user", "CNPG_APP_USER", "appuser")
+cnpg_app_password = _get_secret("cnpg_app_password", "CNPG_APP_PASSWORD", "apppassword")
+cnpg_db_name = _get_config("cnpg_db_name", "CNPG_DB_NAME", "appdb")
+cnpg_superuser_password = _get_secret("cnpg_superuser_password", "CNPG_SUPERUSER_PASSWORD", "postgrespassword")
+cnpg_pooler_replicas = _get_int(_get_config("cnpg_pooler_replicas", "CNPG_POOLER_REPLICAS", "2"), 2)
+cnpg_pooler_max_conn = _get_int(_get_config("cnpg_pooler_max_client_conn", "CNPG_POOLER_MAX_CLIENT_CONN", "5000"), 5000)
+cnpg_pooler_default_size = _get_int(_get_config("cnpg_pooler_default_pool_size", "CNPG_POOLER_DEFAULT_POOL_SIZE", "30"), 30)
+hpa_target_conns = _get_int(_get_config("cnpg_hpa_target_connections", "CNPG_HPA_TARGET_CONNECTIONS", "250"), 250)
+hpa_min_replicas = _get_int(_get_config("cnpg_hpa_min_replicas", "CNPG_HPA_MIN_REPLICAS", "2"), 2)
+hpa_max_replicas = _get_int(_get_config("cnpg_hpa_max_replicas", "CNPG_HPA_MAX_REPLICAS", "10"), 10)
+
+# --- Service Credentials (configurable via Pulumi secrets) ---
+grafana_admin_password = _get_secret("grafana_admin_password", "GRAFANA_ADMIN_PASSWORD", "adminpassword")
+redis_password = _get_secret("redis_password", "REDIS_PASSWORD", "redispassword")
+rabbitmq_user = _get_config("rabbitmq_user", "RABBITMQ_USER", "user")
+rabbitmq_password = _get_secret("rabbitmq_password", "RABBITMQ_PASSWORD", "password")
+rabbitmq_erlang_cookie = _get_secret("rabbitmq_erlang_cookie", "RABBITMQ_ERLANG_COOKIE", "secretcookie")
+minio_access_key = _get_secret("minio_access_key", "MINIO_ACCESS_KEY", "minioadmin")
+minio_secret_key = _get_secret("minio_secret_key", "MINIO_SECRET_KEY", "minioadmin")
+rancher_bootstrap_password = _get_secret("rancher_bootstrap_password", "RANCHER_BOOTSTRAP_PASSWORD", "admin")
 
 if metallb_ip_range:
     metallb_ip_range_list = [metallb_ip_range]
@@ -102,7 +128,6 @@ cluster = Rke2Cluster(
 )
 
 # --- LEVEL 1: System Layer (Depends on Cluster) ---
-# Resources that provide core cluster functionality (Ingress, Certs, Operators, Storage, LB)
 
 kubernetes_provider = Provider(
     "k8s-provider",
@@ -154,7 +179,6 @@ system_ready = [traefik, cert_manager, cnpg_operator]
 
 
 # --- LEVEL 2: Data Layer (Depends on System Layer) ---
-# Databases, Queues, Caches
 
 # 2.1 Redis
 redis_domain = f"redis.{server_ip}.nip.io"
@@ -163,6 +187,7 @@ redis = RedisService(
     kubernetes_provider=kubernetes_provider,
     domain=redis_domain,
     issuer_name=cert_manager.active_issuer_name,
+    redis_password=redis_password,
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
@@ -173,12 +198,13 @@ rabbitmq = RabbitMQService(
     kubernetes_provider=kubernetes_provider,
     domain=rabbitmq_domain,
     issuer_name=cert_manager.active_issuer_name,
+    rabbitmq_user=rabbitmq_user,
+    rabbitmq_password=rabbitmq_password,
+    rabbitmq_erlang_cookie=rabbitmq_erlang_cookie,
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
 # 2.3 CNPG Cluster (Postgres)
-# Needs Operator + CertManager (if we used it for CNPG, but here mainly Operator)
-# We recreate the specific dependency check logic for CNPG
 cnpg_dependency = [cnpg_operator.manifest]
 if install_mode == "ssh":
     cnpg_ready_check = command.remote.Command(
@@ -191,9 +217,7 @@ if install_mode == "ssh":
         create="sudo /bin/bash -c 'KUBECONFIG=/etc/rancher/rke2/rke2.yaml; KUBECTL=/var/lib/rancher/rke2/bin/kubectl; until $KUBECTL get ns cnpg-system --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-system namespace...\"; sleep 5; done; until $KUBECTL get deployment -n cnpg-system cnpg-controller-manager --kubeconfig $KUBECONFIG 2>/dev/null; do echo \"Waiting for cnpg-controller-manager deployment...\"; sleep 5; done; $KUBECTL rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=300s --kubeconfig $KUBECONFIG && sleep 10'",
         opts=pulumi.ResourceOptions(depends_on=[cnpg_operator.manifest], parent=cnpg_operator)
     )
-    # Check depends on operator, and cluster depends on check
     cnpg_dependency = [cnpg_ready_check]
-
 
 # 2.3c CNPG Monitoring (Alerts)
 cnpg_monitoring = CnpgMonitoring(
@@ -209,7 +233,7 @@ cnpg_monitoring = CnpgMonitoring(
 tempo = TempoService(
     resource_name="tempo",
     kubernetes_provider=kubernetes_provider,
-    namespace=cnpg_namespace, # Reuse namespace or use 'monitoring'
+    namespace=cnpg_namespace,
     opts=pulumi.ResourceOptions(depends_on=system_ready)
 )
 
@@ -217,7 +241,7 @@ tempo = TempoService(
 otel_collector = OtelCollectorService(
     resource_name="otel-collector",
     kubernetes_provider=kubernetes_provider,
-    tempo_endpoint="tempo:4317", # Internal service name of Tempo
+    tempo_endpoint="tempo:4317",
     namespace=cnpg_namespace,
     opts=pulumi.ResourceOptions(depends_on=[tempo])
 )
@@ -246,8 +270,9 @@ monitoring = MonitoringService(
     kubernetes_provider=kubernetes_provider,
     domain=monitoring_domain,
     issuer_name=cert_manager.active_issuer_name,
-    tempo_url=tempo.service_url, # Inject Tempo DataSource
-    loki_url=loki.service_url,   # Inject Loki DataSource
+    grafana_admin_password=grafana_admin_password,
+    tempo_url=tempo.service_url,
+    loki_url=loki.service_url,
     opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail])
 )
 
@@ -263,29 +288,30 @@ cnpg_cluster = CnpgCluster(
     app_username=cnpg_app_user,
     app_password=cnpg_app_password,
     superuser_password=cnpg_superuser_password,
-    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency) # Implicitly depends on system_ready via operator
+    minio_access_key=minio_access_key,
+    minio_secret_key=minio_secret_key,
+    opts=pulumi.ResourceOptions(depends_on=cnpg_dependency)
 )
 
-# 2.3b MinIO (Backups) - Must be after cnpg_cluster because it relies on the secret created there
+# 2.3b MinIO (Backups)
 minio_api_domain = f"minio.{server_ip}.nip.io"
 minio_console_domain = f"minio-console.{server_ip}.nip.io"
 minio = MinioService(
     resource_name="minio-backup",
     kubernetes_provider=kubernetes_provider,
     namespace=cnpg_namespace,
-    secret_name="backup-secret", 
+    secret_name="backup-secret",
     api_domain=minio_api_domain,
     console_domain=minio_console_domain,
-    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster]) 
+    opts=pulumi.ResourceOptions(depends_on=[cnpg_cluster])
 )
 
 data_layer_ready = [redis, rabbitmq, cnpg_cluster]
 
 
 # --- LEVEL 3: Application Layer (Depends on Data/System) ---
-# Applications that consume data services
 
-# 3.1 PgBouncer config (standalone PgBouncer with NodePort access)
+# 3.1 PgBouncer (standalone with NodePort access)
 pgbouncer_poolers = CnpgPgbouncer(
     resource_name="cnpg-pgbouncer",
     kubernetes_provider=kubernetes_provider,
@@ -322,7 +348,17 @@ argocd = ArgoCDService(
     network_mode=network_mode,
     domain=argocd_domain,
     issuer_name=cert_manager.active_issuer_name,
-    opts=pulumi.ResourceOptions(depends_on=system_ready) # ArgoCD needs Ingress + Certs
+    opts=pulumi.ResourceOptions(depends_on=system_ready)
+)
+
+# 3.4 Rancher Dashboard
+rancher_domain = f"rancher.{server_ip}.nip.io"
+rancher = RancherDashboard(
+    resource_name="rancher-dashboard",
+    kubernetes_provider=kubernetes_provider,
+    hostname=rancher_domain,
+    bootstrap_password=rancher_bootstrap_password,
+    opts=pulumi.ResourceOptions(depends_on=[cert_manager, traefik])
 )
 
 # --- EXPORTS ---
@@ -346,18 +382,19 @@ pulumi.export(
     ),
 )
 
+pulumi.export("rancher_url", rancher.url)
+pulumi.export("rancher_bootstrap_password", rancher_bootstrap_password)
+
 pulumi.export("redis_insight_url", redis.url)
-pulumi.export("redis_password", "redispassword")
 pulumi.export("redis_local_access", f"{server_ip}:30379")
 
 pulumi.export("rabbitmq_management_url", rabbitmq.url)
-pulumi.export("rabbitmq_amqp_string", f"amqp://user:password@{server_ip}:30672")
+pulumi.export("rabbitmq_amqp_string", f"amqp://{rabbitmq_user}:{rabbitmq_password}@{server_ip}:30672")
 
 pulumi.export("grafana_url", monitoring.url)
-pulumi.export("grafana_admin_password", "adminpassword")
 pulumi.export("minio_api_url", minio.api_url)
 pulumi.export("minio_console_url", minio.console_url)
-pulumi.export("otel_receiver_grpc", f"http://{server_ip}:4317 (NodePort/LoadBalancer pending) or ClusterIP: otel-collector.{cnpg_namespace}.svc:4317")
+pulumi.export("otel_receiver_grpc", f"otel-collector.{cnpg_namespace}.svc:4317")
 
 # PostgreSQL connection info
 cnpg_rw_svc = f"pg-cluster-rw.{cnpg_namespace}.svc.cluster.local"
@@ -368,7 +405,7 @@ pulumi.export("cnpg_ro_service", cnpg_ro_svc)
 pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_rw_svc}:5432/{cnpg_db_name}")
 pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{cnpg_ro_svc}:5432/{cnpg_db_name}")
 
-# External access via PgBouncer NodePort (no TLS required for dev)
+# External access via PgBouncer NodePort
 pulumi.export("pgbouncer_rw_nodeport", f"{server_ip}:30442")
 pulumi.export("pgbouncer_ro_nodeport", f"{server_ip}:30443")
 pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg_app_user}:{cnpg_app_password}@{server_ip}:30442/{cnpg_db_name}")

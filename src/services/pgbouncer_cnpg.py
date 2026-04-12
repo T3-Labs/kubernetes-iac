@@ -138,7 +138,7 @@ class CnpgPgbouncer(pulumi.ComponentResource):
 [pgbouncer]
 listen_addr = 0.0.0.0
 listen_port = 5432
-auth_type = md5
+auth_type = scram-sha-256
 auth_file = /etc/pgbouncer/userlist.txt
 pool_mode = transaction
 max_client_conn = {max_client_conn}
