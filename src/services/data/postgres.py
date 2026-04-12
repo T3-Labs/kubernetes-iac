@@ -88,6 +88,7 @@ class CnpgCluster(pulumi.ComponentResource):
             "statement_timeout": "30s",
             "log_autovacuum_min_duration": "1s",
             "log_checkpoints": "on",
+            "shared_preload_libraries": "timescaledb",
         }
 
         cluster = k8s.apiextensions.CustomResource(
@@ -97,7 +98,7 @@ class CnpgCluster(pulumi.ComponentResource):
             metadata={"name": "pg-cluster-primary", "namespace": namespace},
             spec={
                 "instances": instances,
-                "imageName": f"ghcr.io/cloudnative-pg/postgresql:{postgres_version}.1",
+                "imageName": f"timescale/timescaledb-ha:pg{postgres_version}-ts2.17.2-all",
                 "resources": {
                     "requests": {"memory": "512Mi", "cpu": "500m"},
                     "limits": {"memory": "2Gi", "cpu": "1"},
@@ -115,6 +116,9 @@ class CnpgCluster(pulumi.ComponentResource):
                         "secret": {"name": app_secret.metadata.name},
                         "postInitTemplateSQL": [
                             'CREATE EXTENSION IF NOT EXISTS "pg_stat_statements";',
+                            'CREATE EXTENSION IF NOT EXISTS "timescaledb";',
+                            'CREATE EXTENSION IF NOT EXISTS "postgis";',
+                            'CREATE EXTENSION IF NOT EXISTS "postgis_topology";',
                         ],
                     }
                 },
