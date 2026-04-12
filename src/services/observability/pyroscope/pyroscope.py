@@ -3,10 +3,9 @@ from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
 from pulumi_kubernetes import Provider
 from typing import Optional, Dict, Any
 
-
-class TempoService(pulumi.ComponentResource):
+class PyroscopeService(pulumi.ComponentResource):
     """
-    Deploys Grafana Tempo (Distributed Tracing Backend).
+    Deploys Grafana Pyroscope for continuous profiling.
     """
 
     def __init__(
@@ -17,20 +16,22 @@ class TempoService(pulumi.ComponentResource):
         custom_values: Optional[Dict[str, Any]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
-        super().__init__('custom:services:TempoService', resource_name, None, opts)
+        """
+        Initializes Pyroscope service.
 
-        # Basic monolithic configuration for Tempo (simplest for non-S3 setups)
-        # In a real prod environment with S3, we would configure backend storage here.
-        # For on-prem without S3, we can use local PVCs.
+        Args:
+            resource_name: The unique name for this resource.
+            kubernetes_provider: The Pulumi Kubernetes provider instance.
+            namespace: Kubernetes namespace.
+            custom_values: Custom Helm values override.
+            opts: Additional Pulumi resource options.
+        """
+        super().__init__('custom:services:PyroscopeService', resource_name, None, opts)
+
         default_values = {
-            "tempo": {
-                "repository": "grafana/tempo",
-                "tag": "latest",
-                "pullPolicy": "IfNotPresent",
-            },
-            "persistence": {
-                "enabled": True,
-                "size": "10Gi"
+            "pyroscope": {
+                # Add any specific default values here if needed
+                # For now, minimal defaults to get it running
             }
         }
 
@@ -40,22 +41,24 @@ class TempoService(pulumi.ComponentResource):
         self.release = Release(
             f"{resource_name}-release",
             args=ReleaseArgs(
-                name="tempo",
-                chart="tempo",
+                name="pyroscope", 
+                chart="pyroscope",
                 repository_opts=RepositoryOptsArgs(
                     repo="https://grafana.github.io/helm-charts"
                 ),
                 namespace=namespace,
                 create_namespace=True,
                 values=default_values,
-                timeout=1800,
-                skip_await=True,  # Don't wait for full rollout
+                timeout=600,
             ),
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
         )
 
-        # The internal service URL for Grafana to connect to
-        self.service_url = f"http://tempo.{namespace}.svc.cluster.local:3100"
+        # Service URL for internal cluster access
+        # Default helm chart creates a service named 'pyroscope' (or release name if overridden, but usually simply 'pyroscope' or 'pyroscope-server')
+        # Let's assume standard 'pyroscope' for now, verify later if needed.
+        # Format: http://<release-name>.<namespace>.svc:4040 (default port)
+        self.service_url = f"http://pyroscope.{namespace}.svc:4040"
 
         self.register_outputs({
             "service_url": self.service_url

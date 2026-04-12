@@ -39,7 +39,36 @@ O deploy é orquestrado em estágios rigorosos para garantir estabilidade:
 *   **Pulumi CLI**
 *   Acesso **SSH** ao servidor de destino (ou `sudo` local).
 
-### Instalação
+### Instalação Simplificada (Via Script)
+
+Se você não tem `make`, use o script `./deploy.sh`:
+
+1.  **Configure o Ambiente**:
+    Exporte as variáveis necessárias (ou adicione ao seu `.env`):
+    ```bash
+    export SERVER_IP="192.168.2.3"
+    export SSH_USER="andre"
+    export SSH_PRIVATE_KEY="$(cat ~/.ssh/id_rsa)"
+    export SSH_PASSPHRASE="sua_senha_aqui" # Opcional
+    ```
+
+2.  **Verifique a Conexão**:
+    ```bash
+    ./deploy.sh verify
+    # Se aparecer erro de permissão: chmod +x deploy.sh
+    ```
+
+3.  **Instale Dependências e Deploy**:
+    ```bash
+    ./deploy.sh install
+    ./deploy.sh deploy
+    ```
+
+### Instalação com Make (Opcional)
+
+Se preferir usar `make`:
+
+### Instalação Manual (Alternativa)
 
 1.  **Clone e Instale Dependências**:
     ```bash
@@ -47,12 +76,16 @@ O deploy é orquestrado em estágios rigorosos para garantir estabilidade:
     uv sync
     ```
 
-2.  **Configurar Variáveis**:
+2.  **Configurar Variáveis (Pulumi Config)**:
     ```bash
+    pulumi config set install_mode local
     pulumi config set install_mode ssh (ou local)
-    pulumi config set server_ip 192.168.2.3
-    pulumi config set ssh_user andre
-    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_rsa)"
+    pulumi config set server_ip 34.122.172.108
+    pulumi config set ssh_user andresjc2008
+    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_ed25519)"
+    pulumi config set --secret ssh_passphrase "shopguard"
+
+    pulumi config set --secret ssh_private_key "$(cat ~/.ssh/id_ed25519)"
     ```
 
 3.  **Deploy**:
@@ -68,11 +101,11 @@ Todos os serviços são expostos via **Traefik** usando o domínio `nip.io` (bas
 
 | Serviço | URL | Credenciais (Default) |
 | :--- | :--- | :--- |
-| **Grafana** | `https://grafana.192.168.2.3.nip.io` | `admin` / `adminpassword` |
-| **ArgoCD** | `https://argocd.192.168.2.3.nip.io` | `admin` / (Ver comando abaixo) |
-| **Traefik** | `http://traefik.192.168.2.3.nip.io/dashboard/` | Acesso livre (interno) |
-| **RabbitMQ**| `https://rabbitmq.192.168.2.3.nip.io` | `user` / `password` |
-| **Redis** | `https://redis.192.168.2.3.nip.io` | `redispassword` |
+| **Grafana** | `https://grafana.34.122.172.108.nip.io` | `admin` / `adminpassword` |
+| **ArgoCD** | `https://argocd.34.122.172.108.nip.io` | `admin` / (Ver comando abaixo) |
+| **Traefik** | `http://traefik.34.122.172.108.nip.io/dashboard/` | Acesso livre (interno) |
+| **RabbitMQ**| `https://rabbitmq.34.122.172.108.nip.io` | `user` / `password` |
+| **Redis** | `https://redis.34.122.172.108.nip.io` | `redispassword` |
 
 ### Senha do ArgoCD
 ```bash
@@ -85,12 +118,12 @@ pulumi stack output argocd_admin_password_command | bash
 
 O acesso externo é roteado via **TCP SNI** na porta **5432**. Você **DEVE** usar SSL (`sslmode=require`) e o hostname correto para o roteamento funcionar.
 
-*   **Escrita (Primary)**: `pg-write.192.168.2.3.nip.io:5432`
-*   **Leitura (Replicas)**: `pg-read.192.168.2.3.nip.io:5432`
+*   **Escrita (Primary)**: `pg-write.34.122.172.108.nip.io:5432`
+*   **Leitura (Replicas)**: `pg-read.34.122.172.108.nip.io:5432`
 
 **Exemplo de conexão:**
 ```bash
-psql "host=pg-write.192.168.2.3.nip.io port=5432 user=appuser password=apppassword sslmode=require dbname=appdb"
+psql "host=pg-write.34.122.172.108.nip.io port=5432 user=appuser password=apppassword sslmode=require dbname=appdb"
 ```
 
 ---
@@ -116,6 +149,11 @@ Não é necessária configuração na aplicação!
 ---
 
 ## 🐛 Troubleshooting
+
+*   **Erro de SSH (Handshake Failed)**:
+    *   Execute `./deploy.sh verify` ou `make verify`.
+    *   O script verificará: conectividade, chave correta, e passphrase.
+    *   Se usar chave com passphrase, garanta que a variável `SSH_PASSPHRASE` ou config `ssh_passphrase` esteja definida.
 
 *   **Cluster Unreachable**: O script agora possui uma verificação de prontidão (`kubectl get nodes`) antes de liberar o acesso aos Providers. Se falhar, verifique se o serviço `rke2-server` subiu no host.
 *   **Certificados Pendentes**: Verifique os logs do Cert-Manager. O ambiente `letsencrypt-production` tem limites de taxa; use `letsencrypt-staging` para testes.

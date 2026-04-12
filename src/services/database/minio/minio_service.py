@@ -4,6 +4,8 @@ from pulumi_kubernetes import Provider
 from typing import Optional
 
 
+import pulumi_random as random
+
 class MinioService(pulumi.ComponentResource):
     """
     Deploys a single-node MinIO instance for local object storage (S3 compatible).
@@ -36,6 +38,33 @@ class MinioService(pulumi.ComponentResource):
         super().__init__('custom:services:MinioService', resource_name, None, opts)
 
         labels = {"app": "minio"}
+
+        # Credentials
+        access_key = random.RandomPassword(
+            f"{resource_name}-access-key",
+            length=16,
+            special=False,
+            opts=pulumi.ResourceOptions(parent=self)
+        )
+        secret_key = random.RandomPassword(
+            f"{resource_name}-secret-key",
+            length=32,
+            special=False,
+            opts=pulumi.ResourceOptions(parent=self)
+        )
+
+        creds_secret = k8s.core.v1.Secret(
+            f"{resource_name}-secret",
+            metadata=k8s.meta.v1.ObjectMetaArgs(
+                name=secret_name,
+                namespace=namespace,
+            ),
+            string_data={
+                "ACCESS_KEY_ID": access_key.result,
+                "ACCESS_KEY_SECRET": secret_key.result,
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self)
+        )
 
         # MinIO Service
         service = k8s.core.v1.Service(
@@ -287,5 +316,7 @@ class MinioService(pulumi.ComponentResource):
         self.register_outputs({
             "service_url": self.service_url,
             "api_url": self.api_url,
-            "console_url": self.console_url
+            "console_url": self.console_url,
+            "access_key": access_key.result,
+            "secret_key": secret_key.result
             })

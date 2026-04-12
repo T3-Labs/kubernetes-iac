@@ -1,4 +1,6 @@
 import pulumi
+import json
+import os
 from pulumi_kubernetes.helm.v3 import Release, ReleaseArgs, RepositoryOptsArgs
 from pulumi_kubernetes import Provider
 from typing import Optional, Dict, Any
@@ -18,6 +20,7 @@ class MonitoringService(pulumi.ComponentResource):
         issuer_name: str = "letsencrypt-production",
         tempo_url: Optional[str] = None,
         loki_url: Optional[str] = None,
+        pyroscope_url: Optional[str] = None,
         custom_values: Optional[Dict[str, Any]] = None,
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
@@ -31,6 +34,8 @@ class MonitoringService(pulumi.ComponentResource):
             domain: Domain name for Grafana Ingress.
             issuer_name: ClusterIssuer name for TLS.
             tempo_url: Optional URL for Tempo Datasource (e.g. http://tempo:3100).
+            loki_url: Optional URL for Loki Datasource.
+            pyroscope_url: Optional URL for Pyroscope Datasource.
             custom_values: Custom Helm values override.
             opts: Additional Pulumi resource options.
         """
@@ -38,12 +43,22 @@ class MonitoringService(pulumi.ComponentResource):
 
         grafana_admin_password = "adminpassword"  # Can be parameterized
 
+        # Load NVIDIA Dashboard JSON
+        dashboard_path = os.path.join(os.path.dirname(__file__), "nvidia_dashboard.json")
+        try:
+            with open(dashboard_path, "r") as f:
+                nvidia_dashboard_json = f.read()
+        except FileNotFoundError:
+            pulumi.log.warn(f"Dashboard file not found at {dashboard_path}")
+            nvidia_dashboard_json = "{}"
+
+
         default_values = {
             "grafana": {
                 "adminPassword": grafana_admin_password,
                 "ingress": {
                     "enabled": True,
-                    "ingressClassName": "traefik-ingress-release",
+                    "ingressClassName": "traefik",
                     "annotations": {
                         "traefik.ingress.kubernetes.io/router.entrypoints": "web"
                     },
@@ -99,10 +114,13 @@ class MonitoringService(pulumi.ComponentResource):
                             "revision": 24, # Latest stable revision often varies, but usually safe to pick a high one or omit. 24 is a guess, let's try 1 or omit revision to get latest? No, dashboard sidecar often needs revision. 13502 rev 24 is current as of late 2023. Let's try 29 (latest). Or 24. Let's go with 24.
                             "datasource": "Prometheus",
                             # Use inputs to manually map variables if sidecar detection fails
-                            # For dashboard 13502, it expects "DS_PROMETHEUS"
                             "inputs": {
                                 "DS_PROMETHEUS": "Prometheus" 
                             } 
+                        },
+                        "nvidia-dcgm": {
+                            "json": nvidia_dashboard_json,
+                            "datasource": "Prometheus"
                         }
                     }
                 }
@@ -146,7 +164,27 @@ class MonitoringService(pulumi.ComponentResource):
                 default_values["grafana"]["additionalDataSources"].append(loki_ds)
             else:
                 default_values["grafana"]["additionalDataSources"] = [loki_ds]
+        
+        if pyroscope_url:
+            pyroscope_ds = {
+                "name": "Pyroscope",
+                "type": "grafana-pyroscope-datasource", # Standard type for Pyroscope plugin
+                "uid": "pyroscope",
+                "url": pyroscope_url,
+                "access": "proxy",
+                "isDefault": False
+            }
+            # Also ensure the plugin is installed if not default (it is default in newer Grafana, but safe to specify)
+            # Actually, we might need to add "plugins" section to grafana values if it's not pre-bundled. 
+            # Recent kube-prometheus-stack / Grafana charts usually support plugins.
+            if "plugins" not in default_values["grafana"]:
+                default_values["grafana"]["plugins"] = []
+            default_values["grafana"]["plugins"].append("grafana-pyroscope-app")
 
+            if "additionalDataSources" in default_values["grafana"]:
+                default_values["grafana"]["additionalDataSources"].append(pyroscope_ds)
+            else:
+                default_values["grafana"]["additionalDataSources"] = [pyroscope_ds]
         if custom_values:
             self._deep_update(default_values, custom_values)
 

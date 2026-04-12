@@ -17,6 +17,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         server_ip: str,
         ssh_user: Optional[str],
         ssh_private_key: Optional[str],
+        ssh_passphrase: Optional[str] = None,
         install_mode: str = "ssh",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
@@ -28,6 +29,7 @@ class Rke2Cluster(pulumi.ComponentResource):
             server_ip: The IP address of the target server.
             ssh_user: The SSH user for authentication (ignored in local mode).
             ssh_private_key: The private SSH key content (ignored in local mode).
+            ssh_passphrase: The passphrase for the private key (optional).
             install_mode: "ssh" to run commands remotely, "local" to run on the current machine.
             opts: Additional Pulumi resource options.
         """
@@ -46,6 +48,7 @@ class Rke2Cluster(pulumi.ComponentResource):
                 host=server_ip,
                 user=ssh_user,
                 private_key=ssh_private_key,
+                private_key_password=ssh_passphrase,
             )
 
         self._create_rke2_config(resource_name)
@@ -78,6 +81,8 @@ class Rke2Cluster(pulumi.ComponentResource):
             f"  - \"{self.server_ip}\"\n"
             f"disable:\n"
             f"  - rke2-ingress-nginx\n"
+            f"kubelet-arg:\n"
+            f"  - \"max-pods=300\"\n"
         )
         create_cmd = (
             f"{sudo_prefix}mkdir -p /etc/rancher/rke2/ && "
@@ -87,7 +92,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         self.config_command = self._run_command(f"{resource_name}-config", create_cmd)
 
     def _install_rke2(self, resource_name: str) -> None:
-        create_cmd = "curl -sfL https://get.rke2.io | sudo sh -"
+        create_cmd = "curl -sfL https://get.rke2.io | INSTALL_RKE2_VERSION=v1.31.4+rke2r1 sudo sh -"
         # Clean up RKE2 when destroying the stack
         delete_cmd = "sudo /usr/local/bin/rke2-uninstall.sh || true"
         
