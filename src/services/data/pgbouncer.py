@@ -106,10 +106,16 @@ ignore_startup_parameters = extra_float_digits,geqo
                 template=k8s.core.v1.PodTemplateSpecArgs(
                     metadata=k8s.meta.v1.ObjectMetaArgs(labels={"app": name}),
                     spec=k8s.core.v1.PodSpecArgs(
+                        security_context=k8s.core.v1.PodSecurityContextArgs(
+                            run_as_user=70,
+                            run_as_group=70,
+                            fs_group=70,
+                            run_as_non_root=True,
+                        ),
                         containers=[
                             k8s.core.v1.ContainerArgs(
                                 name="pgbouncer",
-                                image="edoburu/pgbouncer:latest",
+                                image="edoburu/pgbouncer:1.23.1-p3",
                                 ports=[k8s.core.v1.ContainerPortArgs(container_port=5432, name="postgres")],
                                 env=[
                                     k8s.core.v1.EnvVarArgs(name="AUTH_TYPE", value="scram-sha-256"),

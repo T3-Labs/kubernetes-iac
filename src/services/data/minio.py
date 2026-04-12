@@ -54,6 +54,12 @@ class MinioService(pulumi.ComponentResource):
                 template=k8s.core.v1.PodTemplateSpecArgs(
                     metadata=k8s.meta.v1.ObjectMetaArgs(labels=labels),
                     spec=k8s.core.v1.PodSpecArgs(
+                        security_context=k8s.core.v1.PodSecurityContextArgs(
+                            run_as_user=1000,
+                            run_as_group=1000,
+                            fs_group=1000,
+                            run_as_non_root=True,
+                        ),
                         containers=[
                             k8s.core.v1.ContainerArgs(
                                 name="minio",

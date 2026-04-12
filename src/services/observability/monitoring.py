@@ -34,7 +34,7 @@ class MonitoringService(HelmService):
                     "hosts": [domain],
                     "path": "/",
                 },
-                "persistence": {"enabled": False},
+                "persistence": {"enabled": True, "size": "5Gi", "storageClassName": "local-path"},
                 "sidecar": {
                     "dashboards": {"enabled": True, "searchNamespace": "ALL"},
                 },
@@ -84,10 +84,29 @@ class MonitoringService(HelmService):
                     "serviceMonitorSelector": {},
                     "podMonitorSelectorNilUsesHelmValues": False,
                     "podMonitorSelector": {},
-                    "retention": "5d",
+                    "retention": "15d",
+                    "resources": {
+                        "requests": {"cpu": "200m", "memory": "512Mi"},
+                        "limits": {"cpu": "1", "memory": "2Gi"},
+                    },
                 }
             },
-            "alertmanager": {"enabled": False},
+            "alertmanager": {
+                "enabled": True,
+                "alertmanagerSpec": {
+                    "resources": {
+                        "requests": {"cpu": "50m", "memory": "64Mi"},
+                        "limits": {"cpu": "200m", "memory": "256Mi"},
+                    },
+                },
+            },
+            "nodeExporter": {"enabled": True},
+            "prometheus-node-exporter": {
+                "resources": {
+                    "requests": {"cpu": "50m", "memory": "32Mi"},
+                    "limits": {"cpu": "200m", "memory": "64Mi"},
+                },
+            },
         }
 
         additional_ds: list[Dict[str, Any]] = []

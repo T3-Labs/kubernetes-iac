@@ -3,6 +3,8 @@ from src.services.system import (
     MetalLBService,
     CertManagerService,
     CnpgOperator,
+    NetworkPolicies,
+    PodDisruptionBudgets,
 )
 from src.services.data import (
     RedisService,
@@ -19,6 +21,7 @@ from src.services.observability import (
     PromtailService,
     TempoService,
     OtelCollectorService,
+    PlatformAlerts,
 )
 from src.services.apps import (
     ArgoCDService,
@@ -31,6 +34,8 @@ __all__ = [
     "MetalLBService",
     "CertManagerService",
     "CnpgOperator",
+    "NetworkPolicies",
+    "PodDisruptionBudgets",
     # Data
     "RedisService",
     "RabbitMQService",
@@ -45,6 +50,7 @@ __all__ = [
     "PromtailService",
     "TempoService",
     "OtelCollectorService",
+    "PlatformAlerts",
     # Apps
     "ArgoCDService",
     "RancherDashboard",

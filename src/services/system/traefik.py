@@ -77,6 +77,10 @@ class TraefikIngress(HelmService):
                     "protocol": "TCP",
                 },
             },
+            "resources": {
+                "requests": {"cpu": "100m", "memory": "128Mi"},
+                "limits": {"cpu": "500m", "memory": "512Mi"},
+            },
             "service": service_block,
             "logs": {
                 "general": {"level": "INFO"},
@@ -96,10 +100,9 @@ class TraefikIngress(HelmService):
                 "--global.sendanonymoususage=false",
             ],
             "additionalArguments": [
-                "--api.insecure=true",
                 "--api.dashboard=true",
                 "--providers.kubernetesingress.ingressclass=traefik-ingress-release",
-                "--providers.kubernetescrd.allowCrossNamespace=true",
+                "--providers.kubernetescrd.allowCrossNamespace=false",
             ],
             "providers": {
                 "kubernetesCRD": {

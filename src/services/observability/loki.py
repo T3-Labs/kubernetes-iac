@@ -30,6 +30,16 @@ class LokiService(HelmService):
                     "commonConfig": {"replication_factor": 1},
                     "storage": {"type": "filesystem"},
                     "auth_enabled": False,
+                    "limits_config": {
+                        "retention_period": "168h",
+                        "max_query_series": 500,
+                    },
+                    "compactor": {
+                        "retention_enabled": True,
+                        "compaction_interval": "10m",
+                        "retention_delete_delay": "2h",
+                        "retention_delete_worker_count": 150,
+                    },
                     "schemaConfig": {
                         "configs": [{
                             "from": "2024-01-01",

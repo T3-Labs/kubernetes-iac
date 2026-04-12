@@ -18,6 +18,7 @@ class Rke2Cluster(pulumi.ComponentResource):
         ssh_user: Optional[str],
         ssh_private_key: Optional[str],
         install_mode: str = "ssh",
+        rke2_version: str = "",
         opts: Optional[pulumi.ResourceOptions] = None
     ) -> None:
         """
@@ -48,6 +49,7 @@ class Rke2Cluster(pulumi.ComponentResource):
                 private_key=ssh_private_key,
             )
 
+        self.rke2_version = rke2_version
         self._create_rke2_config(resource_name)
         self._install_rke2(resource_name)
         self._start_rke2_service(resource_name)
@@ -87,7 +89,8 @@ class Rke2Cluster(pulumi.ComponentResource):
         self.config_command = self._run_command(f"{resource_name}-config", create_cmd)
 
     def _install_rke2(self, resource_name: str) -> None:
-        create_cmd = "curl -sfL https://get.rke2.io | sudo sh -"
+        version_env = f"INSTALL_RKE2_VERSION={self.rke2_version} " if self.rke2_version else ""
+        create_cmd = f"curl -sfL https://get.rke2.io | {version_env}sudo sh -"
         # Clean up RKE2 when destroying the stack
         delete_cmd = "sudo /usr/local/bin/rke2-uninstall.sh || true"
         

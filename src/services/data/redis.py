@@ -70,10 +70,16 @@ class RedisService(HelmService):
                 template=k8s.core.v1.PodTemplateSpecArgs(
                     metadata=k8s.meta.v1.ObjectMetaArgs(labels=labels),
                     spec=k8s.core.v1.PodSpecArgs(
+                        security_context=k8s.core.v1.PodSecurityContextArgs(
+                            run_as_user=1000,
+                            run_as_group=1000,
+                            fs_group=1000,
+                            run_as_non_root=True,
+                        ),
                         containers=[
                             k8s.core.v1.ContainerArgs(
                                 name="redisinsight",
-                                image="redis/redisinsight:latest",
+                                image="redis/redisinsight:2.68.0",
                                 ports=[k8s.core.v1.ContainerPortArgs(container_port=5540)],
                                 resources=k8s.core.v1.ResourceRequirementsArgs(
                                     requests={"cpu": "50m", "memory": "128Mi"},

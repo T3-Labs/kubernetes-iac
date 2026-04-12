@@ -28,7 +28,10 @@ class OtelCollectorService(HelmService):
             release_name="otel-collector",
             default_values={
                 "mode": "deployment",
-                "image": {"repository": "otel/opentelemetry-collector-contrib"},
+                "image": {
+                    "repository": "otel/opentelemetry-collector-contrib",
+                    "tag": "0.115.0",
+                },
                 "config": {
                     "receivers": {
                         "otlp": {

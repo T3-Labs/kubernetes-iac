@@ -10,6 +10,8 @@ from src.services import (
     MetalLBService,
     CertManagerService,
     CnpgOperator,
+    NetworkPolicies,
+    PodDisruptionBudgets,
     # Data
     RedisService,
     RabbitMQService,
@@ -24,6 +26,7 @@ from src.services import (
     PromtailService,
     TempoService,
     OtelCollectorService,
+    PlatformAlerts,
     # Apps
     ArgoCDService,
     RancherDashboard,
@@ -42,6 +45,7 @@ cluster = Rke2Cluster(
     ssh_user=cfg.ssh_user,
     ssh_private_key=cfg.ssh_private_key,
     install_mode=cfg.install_mode,
+    rke2_version=cfg.rke2_version,
 )
 
 kubernetes_provider = Provider("k8s-provider", kubeconfig=cluster.kubeconfig)
@@ -72,7 +76,7 @@ traefik = TraefikIngress(
 cert_manager = CertManagerService(
     resource_name="cert-manager",
     kubernetes_provider=kubernetes_provider,
-    email="andresjc2008@gmail.com",
+    email=net.letsencrypt_email or "admin@example.com",
     environment=net.letsencrypt_env,
     enable_staging=True,
     opts=pulumi.ResourceOptions(depends_on=[traefik]),
@@ -81,12 +85,21 @@ cert_manager = CertManagerService(
 cnpg_operator = CnpgOperator(
     resource_name="cnpg-operator",
     kubernetes_provider=kubernetes_provider,
+    version=cnpg.operator_version,
     opts=pulumi.ResourceOptions(depends_on=[cluster]),
 )
 
 system_ready = [traefik, cert_manager, cnpg_operator]
 
 # ─── LEVEL 2: Data & Observability ─────────────────────────────────
+
+# Network policies (applied after namespace exists)
+network_policies = NetworkPolicies(
+    resource_name="network-policies",
+    kubernetes_provider=kubernetes_provider,
+    cnpg_namespace=cnpg.namespace,
+    opts=pulumi.ResourceOptions(depends_on=system_ready),
+)
 
 # Data services
 redis = RedisService(
@@ -211,6 +224,14 @@ monitoring = MonitoringService(
     opts=pulumi.ResourceOptions(depends_on=[tempo, otel_collector, loki, promtail]),
 )
 
+# Platform-wide alerts (cert expiry, node pressure, backup failures, etc.)
+platform_alerts = PlatformAlerts(
+    resource_name="platform-alerts",
+    kubernetes_provider=kubernetes_provider,
+    namespace="monitoring",
+    opts=pulumi.ResourceOptions(depends_on=[monitoring]),
+)
+
 # ─── LEVEL 3: Application Layer ────────────────────────────────────
 
 pgbouncer = CnpgPgbouncer(
@@ -237,6 +258,14 @@ pgbouncer_hpa = CnpgPgbouncerHpa(
     min_replicas=cnpg.hpa_min_replicas,
     max_replicas=cnpg.hpa_max_replicas,
     target_active_connections=cnpg.hpa_target_conns,
+    opts=pulumi.ResourceOptions(depends_on=[pgbouncer]),
+)
+
+# PDBs for PgBouncer
+pdbs = PodDisruptionBudgets(
+    resource_name="pdbs",
+    kubernetes_provider=kubernetes_provider,
+    cnpg_namespace=cnpg.namespace,
     opts=pulumi.ResourceOptions(depends_on=[pgbouncer]),
 )
 
@@ -276,7 +305,7 @@ pulumi.export("grafana_url", monitoring.url)
 pulumi.export("minio_api_url", minio.api_url)
 pulumi.export("minio_console_url", minio.console_url)
 
-# ArgoCD password
+# ArgoCD password retrieval command (no secrets in exports)
 pulumi.export(
     "argocd_admin_password_command",
     pulumi.Output.concat(
@@ -288,22 +317,21 @@ pulumi.export(
 # OTel
 pulumi.export("otel_receiver_grpc", f"otel-collector.{cnpg.namespace}.svc:4317")
 
-# PostgreSQL
+# PostgreSQL — service names only, no passwords in exports
 rw_svc = f"pg-cluster-rw.{cnpg.namespace}.svc.cluster.local"
 ro_svc = f"pg-cluster-ro.{cnpg.namespace}.svc.cluster.local"
 pulumi.export("cnpg_rw_service", rw_svc)
 pulumi.export("cnpg_ro_service", ro_svc)
-pulumi.export("cnpg_rw_connection_string", f"postgresql://{cnpg.app_user}:{cnpg.app_password}@{rw_svc}:5432/{cnpg.db_name}")
-pulumi.export("cnpg_ro_connection_string", f"postgresql://{cnpg.app_user}:{cnpg.app_password}@{ro_svc}:5432/{cnpg.db_name}")
+pulumi.export("cnpg_database", cnpg.db_name)
+pulumi.export("cnpg_user", cnpg.app_user)
 
-# PgBouncer (external NodePort access)
-pulumi.export("pgbouncer_rw_nodeport", f"{cfg.server_ip}:30442")
-pulumi.export("pgbouncer_ro_nodeport", f"{cfg.server_ip}:30443")
-pulumi.export("pgbouncer_rw_connection_string", f"postgresql://{cnpg.app_user}:{cnpg.app_password}@{cfg.server_ip}:30442/{cnpg.db_name}")
-pulumi.export("pgbouncer_ro_connection_string", f"postgresql://{cnpg.app_user}:{cnpg.app_password}@{cfg.server_ip}:30443/{cnpg.db_name}")
+# PgBouncer endpoints (no passwords)
+pulumi.export("pgbouncer_rw_endpoint", f"{cfg.server_ip}:30442")
+pulumi.export("pgbouncer_ro_endpoint", f"{cfg.server_ip}:30443")
 
-# RabbitMQ
-pulumi.export("rabbitmq_amqp_string", f"amqp://{creds.rabbitmq_user}:{creds.rabbitmq_password}@{cfg.server_ip}:30672")
+# RabbitMQ endpoint (no passwords)
+pulumi.export("rabbitmq_amqp_endpoint", f"{cfg.server_ip}:30672")
+pulumi.export("rabbitmq_user", creds.rabbitmq_user)
 
-# Redis
-pulumi.export("redis_local_access", f"{cfg.server_ip}:30379")
+# Redis endpoint (no passwords)
+pulumi.export("redis_endpoint", f"{cfg.server_ip}:30379")

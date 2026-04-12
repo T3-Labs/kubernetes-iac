@@ -28,7 +28,7 @@ class TempoService(HelmService):
             default_values={
                 "tempo": {
                     "repository": "grafana/tempo",
-                    "tag": "latest",
+                    "tag": "2.7.1",
                     "pullPolicy": "IfNotPresent",
                 },
                 "persistence": {"enabled": True, "size": "10Gi"},

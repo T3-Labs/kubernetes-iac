@@ -1,4 +1,5 @@
 import os
+import secrets
 from dataclasses import dataclass
 from typing import Optional
 
@@ -16,7 +17,15 @@ def _get_secret(key: str, env_var: str, default: str = "") -> str:
     secret = _pulumi_config.get_secret(key)
     if secret:
         return secret
-    return os.getenv(env_var) or default
+    val = os.getenv(env_var)
+    if val:
+        return val
+    if default:
+        pulumi.log.warn(
+            f"Using default value for '{key}'. "
+            f"Set via: pulumi config set --secret {key} <value>"
+        )
+    return default
 
 
 def _get_int(key: str, env_var: str, default: int) -> int:
@@ -25,7 +34,7 @@ def _get_int(key: str, env_var: str, default: int) -> int:
         try:
             return int(raw)
         except ValueError:
-            pass
+            pulumi.log.warn(f"Invalid integer for '{key}': '{raw}', using default {default}")
     return default
 
 
@@ -44,6 +53,7 @@ class NetworkConfig:
     mode: str
     metallb_ip_range: Optional[str]
     letsencrypt_env: str
+    letsencrypt_email: str
 
     @property
     def metallb_ip_range_list(self) -> list[str]:
@@ -57,6 +67,7 @@ class CnpgConfig:
     volume_size: str
     instances: int
     pg_version: str
+    operator_version: str
     app_user: str
     app_password: str
     db_name: str
@@ -86,6 +97,7 @@ class ProjectConfig:
 
     def __init__(self) -> None:
         self.install_mode = _get("install_mode", "INSTALL_MODE", "ssh")
+        self.rke2_version = _get("rke2_version", "RKE2_VERSION", "")
         self._load_ssh()
         self.network = self._load_network()
         self.cnpg = self._load_cnpg()
@@ -133,10 +145,17 @@ class ProjectConfig:
 
     @staticmethod
     def _load_network() -> NetworkConfig:
+        email = _get("letsencrypt_email", "LETSENCRYPT_EMAIL", "")
+        if not email:
+            pulumi.log.warn(
+                "No 'letsencrypt_email' configured. "
+                "Set via: pulumi config set letsencrypt_email <email>"
+            )
         return NetworkConfig(
             mode=_get("network_mode", "NETWORK_MODE", "hostnetwork"),
             metallb_ip_range=_get("metallb_ip_range", "METALLB_IP_RANGE") or None,
             letsencrypt_env=_get("letsencrypt_env", "LETSENCRYPT_ENV", "production").lower(),
+            letsencrypt_email=email,
         )
 
     # --- CNPG ---
@@ -149,6 +168,7 @@ class ProjectConfig:
             volume_size=_get("cnpg_volume_size", "CNPG_VOLUME_SIZE", "20Gi"),
             instances=_get_int("cnpg_instances", "CNPG_INSTANCES", 2),
             pg_version=_get("cnpg_pg_version", "CNPG_PG_VERSION", "16"),
+            operator_version=_get("cnpg_operator_version", "CNPG_OPERATOR_VERSION", "1.28.0"),
             app_user=_get("cnpg_app_user", "CNPG_APP_USER", "appuser"),
             app_password=_get_secret("cnpg_app_password", "CNPG_APP_PASSWORD", "apppassword"),
             db_name=_get("cnpg_db_name", "CNPG_DB_NAME", "appdb"),
