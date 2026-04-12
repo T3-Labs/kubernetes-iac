@@ -51,6 +51,29 @@ class CnpgPgbouncer(pulumi.ComponentResource):
             ro_node_port, kubernetes_provider,
         )
 
+        # PodMonitor for Prometheus to scrape PgBouncer exporter metrics
+        k8s.apiextensions.CustomResource(
+            f"{resource_name}-pod-monitor",
+            api_version="monitoring.coreos.com/v1",
+            kind="PodMonitor",
+            metadata={
+                "name": "pgbouncer-metrics",
+                "namespace": cluster_namespace,
+                "labels": {"release": "kube-prometheus-stack"},
+            },
+            spec={
+                "selector": {
+                    "matchExpressions": [{
+                        "key": "app",
+                        "operator": "In",
+                        "values": ["pgb-standalone-rw", "pgb-standalone-ro"],
+                    }],
+                },
+                "podMetricsEndpoints": [{"port": "metrics", "interval": "15s", "path": "/metrics"}],
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self),
+        )
+
         self.rw_name = "pgb-standalone-rw"
         self.ro_name = "pgb-standalone-ro"
         self.namespace = cluster_namespace
@@ -155,7 +178,22 @@ ignore_startup_parameters = extra_float_digits,geqo
                                     tcp_socket=k8s.core.v1.TCPSocketActionArgs(port=5432),
                                     initial_delay_seconds=5, period_seconds=5,
                                 ),
-                            )
+                            ),
+                            k8s.core.v1.ContainerArgs(
+                                name="exporter",
+                                image="prometheuscommunity/pgbouncer-exporter:0.8.0",
+                                ports=[k8s.core.v1.ContainerPortArgs(container_port=9127, name="metrics")],
+                                env=[
+                                    k8s.core.v1.EnvVarArgs(
+                                        name="PGBOUNCER_EXPORTER_CONNECTION_STRING",
+                                        value="postgres://pgbouncer:pgbouncer@localhost:5432/pgbouncer?sslmode=disable",
+                                    ),
+                                ],
+                                resources=k8s.core.v1.ResourceRequirementsArgs(
+                                    requests={"cpu": "25m", "memory": "32Mi"},
+                                    limits={"cpu": "100m", "memory": "64Mi"},
+                                ),
+                            ),
                         ],
                     ),
                 ),

@@ -75,6 +75,22 @@ class MonitoringService(HelmService):
                             "datasource": "Prometheus",
                             "inputs": {"DS_PROMETHEUS": "Prometheus"},
                         },
+                        "redis": {
+                            "gnetId": 11835, "revision": 1,
+                            "datasource": "Prometheus",
+                        },
+                        "rabbitmq-overview": {
+                            "gnetId": 10991, "revision": 11,
+                            "datasource": "Prometheus",
+                        },
+                        "traefik": {
+                            "gnetId": 17346, "revision": 9,
+                            "datasource": "Prometheus",
+                        },
+                        "loki-overview": {
+                            "gnetId": 13407, "revision": 1,
+                            "datasource": "Prometheus",
+                        },
                     }
                 },
             },
@@ -99,7 +115,24 @@ class MonitoringService(HelmService):
                         "limits": {"cpu": "200m", "memory": "256Mi"},
                     },
                 },
+                "config": {
+                    "global": {"resolve_timeout": "5m"},
+                    "route": {
+                        "group_by": ["alertname", "namespace"],
+                        "group_wait": "30s",
+                        "group_interval": "5m",
+                        "repeat_interval": "4h",
+                        "receiver": "default",
+                    },
+                    "receivers": [
+                        {"name": "default"},
+                    ],
+                },
             },
+            "kubeApiServer": {"enabled": True},
+            "kubeControllerManager": {"enabled": False},
+            "kubeScheduler": {"enabled": False},
+            "kubeEtcd": {"enabled": False},
             "nodeExporter": {"enabled": True},
             "prometheus-node-exporter": {
                 "resources": {

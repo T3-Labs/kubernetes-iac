@@ -1,6 +1,7 @@
 from typing import Optional
 
 import pulumi
+import pulumi_kubernetes as k8s
 from pulumi_kubernetes import Provider
 from pulumi_kubernetes.apiextensions import CustomResource
 
@@ -58,6 +59,23 @@ class CertManagerService(HelmService):
                 "https://acme-staging-v02.api.letsencrypt.org/directory",
                 kubernetes_provider,
             )
+
+        # ServiceMonitor for cert-manager metrics
+        k8s.apiextensions.CustomResource(
+            f"{resource_name}-service-monitor",
+            api_version="monitoring.coreos.com/v1",
+            kind="ServiceMonitor",
+            metadata={
+                "name": "cert-manager-metrics",
+                "namespace": namespace,
+                "labels": {"release": "kube-prometheus-stack"},
+            },
+            spec={
+                "selector": {"matchLabels": {"app.kubernetes.io/name": "cert-manager"}},
+                "endpoints": [{"port": "http-metrics", "interval": "30s", "path": "/metrics"}],
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[self.release]),
+        )
 
         self.active_issuer_name = (
             "letsencrypt-staging"

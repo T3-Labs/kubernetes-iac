@@ -47,7 +47,10 @@ class OtelCollectorService(HelmService):
                             "endpoint": tempo_endpoint,
                             "tls": {"insecure": True},
                         },
-                        "debug": {"verbosity": "detailed"},
+                        "prometheus": {
+                            "endpoint": "0.0.0.0:8889",
+                            "resource_to_telemetry_conversion": {"enabled": True},
+                        },
                     },
                     "service": {
                         "pipelines": {
@@ -59,11 +62,15 @@ class OtelCollectorService(HelmService):
                             "metrics": {
                                 "receivers": ["otlp"],
                                 "processors": ["batch"],
-                                "exporters": ["debug"],
+                                "exporters": ["prometheus"],
                             },
                         }
                     },
                 },
+                "ports": {
+                    "prometheus": {"enabled": True, "containerPort": 8889, "servicePort": 8889, "protocol": "TCP"},
+                },
+                "serviceMonitor": {"enabled": True, "metricsEndpoints": [{"port": "prometheus"}]},
                 "service": {"enabled": True, "type": "ClusterIP"},
             },
             custom_values=custom_values,

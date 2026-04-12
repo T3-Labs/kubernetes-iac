@@ -125,6 +125,82 @@ class PlatformAlerts(pulumi.ComponentResource):
                             },
                         ],
                     },
+                    {
+                        "name": "redis",
+                        "rules": [
+                            {
+                                "alert": "RedisDown",
+                                "expr": 'redis_up == 0',
+                                "for": "1m",
+                                "labels": {"severity": "critical"},
+                                "annotations": {"summary": "Redis instance {{ $labels.instance }} is down"},
+                            },
+                            {
+                                "alert": "RedisMemoryHigh",
+                                "expr": "redis_memory_used_bytes / redis_memory_max_bytes > 0.85",
+                                "for": "5m",
+                                "labels": {"severity": "warning"},
+                                "annotations": {"summary": "Redis memory usage above 85%"},
+                            },
+                        ],
+                    },
+                    {
+                        "name": "rabbitmq",
+                        "rules": [
+                            {
+                                "alert": "RabbitMQDown",
+                                "expr": 'rabbitmq_up == 0',
+                                "for": "1m",
+                                "labels": {"severity": "critical"},
+                                "annotations": {"summary": "RabbitMQ instance {{ $labels.instance }} is down"},
+                            },
+                            {
+                                "alert": "RabbitMQQueueDepthHigh",
+                                "expr": "rabbitmq_queue_messages_ready > 10000",
+                                "for": "5m",
+                                "labels": {"severity": "warning"},
+                                "annotations": {"summary": "RabbitMQ queue {{ $labels.queue }} has >10k messages ready"},
+                            },
+                            {
+                                "alert": "RabbitMQDiskAlarm",
+                                "expr": "rabbitmq_alarms_free_disk_space_watermark > 0",
+                                "for": "1m",
+                                "labels": {"severity": "critical"},
+                                "annotations": {"summary": "RabbitMQ disk alarm triggered"},
+                            },
+                        ],
+                    },
+                    {
+                        "name": "traefik",
+                        "rules": [
+                            {
+                                "alert": "TraefikHighErrorRate",
+                                "expr": 'sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m])) / sum(rate(traefik_entrypoint_requests_total[5m])) > 0.05',
+                                "for": "5m",
+                                "labels": {"severity": "warning"},
+                                "annotations": {"summary": "Traefik error rate above 5%"},
+                            },
+                        ],
+                    },
+                    {
+                        "name": "postgres-replication",
+                        "rules": [
+                            {
+                                "alert": "PostgreSQLReplicationLag",
+                                "expr": "cnpg_pg_replication_lag > 30",
+                                "for": "5m",
+                                "labels": {"severity": "warning"},
+                                "annotations": {"summary": "PostgreSQL replication lag >30s on {{ $labels.pod }}"},
+                            },
+                            {
+                                "alert": "PostgreSQLWALGrowth",
+                                "expr": "cnpg_pg_wal_files_total > 100",
+                                "for": "10m",
+                                "labels": {"severity": "warning"},
+                                "annotations": {"summary": "PostgreSQL WAL files >100 on {{ $labels.pod }}"},
+                            },
+                        ],
+                    },
                 ],
             },
             opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self),

@@ -29,6 +29,26 @@ class PromtailService(HelmService):
             default_values={
                 "config": {
                     "clients": [{"url": f"{loki_endpoint}/loki/api/v1/push"}],
+                    "snippets": {
+                        "scrapeConfigs": """
+- job_name: kubernetes-pods
+  kubernetes_sd_configs:
+    - role: pod
+  pipeline_stages:
+    - cri: {}
+  relabel_configs:
+    - source_labels: [__meta_kubernetes_pod_label_app]
+      target_label: app
+    - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+      target_label: app
+    - source_labels: [__meta_kubernetes_namespace]
+      target_label: namespace
+    - source_labels: [__meta_kubernetes_pod_name]
+      target_label: pod
+    - source_labels: [__meta_kubernetes_pod_container_name]
+      target_label: container
+""",
+                    },
                 },
             },
             custom_values=custom_values,

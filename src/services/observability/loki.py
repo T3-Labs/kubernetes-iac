@@ -61,8 +61,9 @@ class LokiService(HelmService):
                 "write": {"replicas": 0},
                 "backend": {"replicas": 0},
                 "monitoring": {
-                    "selfMonitoring": {"enabled": False},
+                    "selfMonitoring": {"enabled": True, "grafanaAgent": {"installOperator": False}},
                     "lokiCanary": {"enabled": False},
+                    "serviceMonitor": {"enabled": True, "labels": {"release": "kube-prometheus-stack"}},
                 },
                 "test": {"enabled": False},
                 "gateway": {"enabled": False},

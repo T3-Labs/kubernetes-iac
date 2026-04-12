@@ -36,6 +36,17 @@ class RabbitMQService(HelmService):
                     "erlangCookie": rabbitmq_erlang_cookie,
                 },
                 "persistence": {"enabled": False},
+                "metrics": {
+                    "enabled": True,
+                    "serviceMonitor": {
+                        "enabled": True,
+                        "labels": {"release": "kube-prometheus-stack"},
+                    },
+                    "resources": {
+                        "requests": {"cpu": "25m", "memory": "32Mi"},
+                        "limits": {"cpu": "100m", "memory": "64Mi"},
+                    },
+                },
                 "service": {
                     "type": "NodePort",
                     "nodePorts": {"amqp": 30672, "dist": 32525, "manager": 31672},

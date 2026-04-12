@@ -41,6 +41,17 @@ class RedisService(HelmService):
                         "nodePorts": {"redis": "30379"},
                     },
                 },
+                "metrics": {
+                    "enabled": True,
+                    "serviceMonitor": {
+                        "enabled": True,
+                        "labels": {"release": "kube-prometheus-stack"},
+                    },
+                    "resources": {
+                        "requests": {"cpu": "25m", "memory": "32Mi"},
+                        "limits": {"cpu": "100m", "memory": "64Mi"},
+                    },
+                },
             },
             opts=opts,
         )

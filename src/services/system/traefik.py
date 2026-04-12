@@ -1,6 +1,7 @@
 from typing import Any, Dict, Optional
 
 import pulumi
+import pulumi_kubernetes as k8s
 from pulumi_kubernetes import Provider
 
 from src.services.base import HelmService, deep_update
@@ -39,7 +40,7 @@ class TraefikIngress(HelmService):
                 "hostNetwork": use_host_network,
                 "podAnnotations": {
                     "prometheus.io/scrape": "true",
-                    "prometheus.io/port": "9100",
+                    "prometheus.io/port": "9101",
                 },
             },
             "ingressRoute": {
@@ -135,6 +136,23 @@ class TraefikIngress(HelmService):
             chart_version=chart_version,
             custom_values=custom_values,
             opts=opts,
+        )
+
+        # ServiceMonitor for Prometheus to scrape Traefik metrics
+        k8s.apiextensions.CustomResource(
+            f"{resource_name}-service-monitor",
+            api_version="monitoring.coreos.com/v1",
+            kind="ServiceMonitor",
+            metadata={
+                "name": "traefik-metrics",
+                "namespace": namespace,
+                "labels": {"release": "kube-prometheus-stack"},
+            },
+            spec={
+                "selector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
+                "endpoints": [{"port": "metrics", "interval": "15s", "path": "/metrics"}],
+            },
+            opts=pulumi.ResourceOptions(provider=kubernetes_provider, parent=self, depends_on=[self.release]),
         )
 
         self.register_outputs({
